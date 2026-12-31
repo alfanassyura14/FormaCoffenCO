@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\EndOldSession;
 use App\Services\CashService;
 use App\Services\MenuService;
 use App\Services\OptionService;
@@ -26,7 +27,7 @@ class BootController extends Controller
         }
 
         return $this->ok([
-            'user' => $user->summary(), 'shift' => $this->shifts->status($user), 'groups' => $groups, 'settings' => $this->settings->settings(),
+            'user' => $user->summary(), 'session_left' => EndOldSession::left(), 'shift' => $this->shifts->status($user), 'groups' => $groups, 'settings' => $this->settings->settings(),
             'categories' => $this->menu->categories(), 'demo' => config('pos.demo'), 'arts' => MenuService::ARTS, 'menu' => $menu,
             ...(in_array('laporan', $user->menus(), true) ? ['cashCategories' => ['in' => CashService::manualCategories('in'), 'out' => CashService::manualCategories('out')]] : []),
         ]);

@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, Ctx } from './lib.js';
 import { MENUS, grouped } from './nav.js';
+import { welcome } from './splash.js';
 import { Icon, Modal, Skeleton } from './ui.jsx';
 import { Account } from './Account.jsx';
 import Login from './pages/Login.jsx';
@@ -58,14 +59,25 @@ export default function App() {
   const enter = useCallback(async () => {
     try { const a = await api('/auth'); if (a.user) await refresh(); setAuth(a); setDown(''); } catch (e) { setDown(e.message); }
   }, [refresh]);
-  // Setiap kali masuk, mulai dari halaman utama sesuai perannya.
-  const signIn = useCallback((user) => { location.hash = '/' + home(user); setPage(home(user)); return enter(); }, [enter]);
+  // Setiap kali masuk, mulai dari halaman utama sesuai perannya. Animasi logo menutupi layar selama datanya dimuat.
+  const signIn = useCallback((user) => { location.hash = '/' + home(user); setPage(home(user)); const ready = enter(); welcome(ready); return ready; }, [enter]);
   // Sesi habis: kembali ke halaman masuk, draf pesanan tetap ada.
   const leave = useCallback(() => { setBoot(null); setPaying(null); setPanel(null); enter(); }, [enter]);
   const go = useCallback((p) => { location.hash = '/' + p; }, []);
   const inside = !!auth?.user;
   useEffect(() => { enter(); addEventListener('pos-keluar', leave); return () => removeEventListener('pos-keluar', leave); }, [enter, leave]);
   useEffect(() => { const f = () => { setPage(route()); setPeek(null); if (inside) refresh(); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [inside, refresh]);
+
+  // Akun keluar sendiri 24 jam setelah masuk. Jamnya dicek berkala karena tablet yang tidur menghentikan timer panjang.
+  const left = boot?.session_left;
+  useEffect(() => {
+    if (left == null) return;
+    const end = Date.now() + left * 1000;
+    const check = () => { if (Date.now() < end) return; clearInterval(t); leave(); toast('Signed out automatically after 24 hours. Please sign in again.', true); };
+    const t = setInterval(check, 15000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); };
+  }, [boot, left, leave, toast]);
 
   const ctx = useMemo(() => ({
     ...boot, toast, refresh, go, draft, setDraft, clearDraft: () => setDraft(EMPTY),

@@ -25,7 +25,7 @@ function CountCash({ label, value, onChange }) {
 const METHODS = ['QRIS', 'Kartu', 'Transfer'];
 /** Selisih semua cara bayar dalam satu shift. Shift lama belum punya hitungan nontunai (diff null). */
 export const diffs = (s) => [{ method: 'Tunai', diff: s.diff }, ...s.noncash].filter((m) => m.diff !== null);
-export const DiffTag = ({ diff }) => <span className={'tag ' + (diff < 0 ? 'bad' : diff ? 'warn' : 'ok')}>{diffText(diff)}</span>;
+export const DiffTag = ({ diff }) => <span className={'tag ' + (diff < 0 ? 'fail' : diff ? 'over' : 'good')}>{diffText(diff)}</span>;
 export const diffText = (d) => (d ? `${d < 0 ? 'Short' : 'Over'} ${rp(Math.abs(d))}` : 'Balanced');
 
 /** Rincian shift; memakai gaya struk supaya bisa langsung dicetak. */

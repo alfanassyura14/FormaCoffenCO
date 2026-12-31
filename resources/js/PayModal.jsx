@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, nf, rp, tr, useAct, useApp } from './lib.js';
 import { Amount, Icon, Modal, Money, Receipt, Seg } from './ui.jsx';
 import { optionNames } from './Options.jsx';
+import { payStatus } from './splash.js';
 
 /** order: { type, customer, items, lines, subtotal }. Pesanan baru dibuat saat pembayaran diterima. */
 export default function PayModal({ order, onPaid, onClose }) {
@@ -13,13 +14,14 @@ export default function PayModal({ order, onPaid, onClose }) {
   const [disc, setDisc] = useState(null);
   const [got, setGot] = useState(null);
   const [busy, act] = useAct();
+  const finish = useRef();
 
   if (paid) return (
     <Modal title="Payment successful" onClose={onClose}>
       <div className="stack">
         <div className="done"><i><Icon name="cek" size={34} /></i>{paid.method === 'Tunai' ? <><span>Change</span><b>{rp(paid.change)}</b></> : <><span>{tr(paid.method)}</span><b>{rp(paid.total)}</b></>}<small>Pesanan sudah masuk ke barista</small></div>
         <Receipt order={paid} settings={settings} />
-        <div className="row2"><button className="btn soft" onClick={() => print()}>Print receipt</button><button className="btn main" autoFocus onClick={onClose}>Done</button></div>
+        <div className="row2"><button className="btn soft" onClick={() => print()}>Print receipt</button><button ref={finish} className="btn main" autoFocus onClick={onClose}>Done</button></div>
       </div>
     </Modal>
   );
@@ -33,8 +35,12 @@ export default function PayModal({ order, onPaid, onClose }) {
     e.preventDefault();
     act(async () => {
       const { type, customer, items } = order;
-      setPaid(await api('/orders', 'POST', { key, type, customer, items, method, discount, received: got ?? 0, expected: total }));
-      onPaid(); refresh();
+      const status = payStatus();
+      let sale;
+      try { sale = await api('/orders', 'POST', { key, type, customer, items, method, discount, received: got ?? 0, expected: total }); } catch (x) { await status.stop(); throw x; }
+      setPaid(sale); onPaid(); refresh();
+      await status.done({ title: 'Payment successful', value: rp(sale.method === 'Tunai' ? sale.change : sale.total), note: sale.method === 'Tunai' ? 'Change' : tr(sale.method) });
+      finish.current?.focus();
     });
   };
   return (

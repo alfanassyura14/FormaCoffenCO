@@ -149,6 +149,26 @@ class ApiTest extends TestCase
         $this->assertNotSame($id, $this->send($a, 'POST', '/users', $dina)->assertOk()->json('id'));
     }
 
+    public function test_akun_keluar_sendiri_setelah_24_jam(): void
+    {
+        $this->freezeTime();
+        $user = ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji'];
+        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', $user));
+        $this->assertSame(86400, $this->send($a, 'GET', '/boot')->json('session_left'));
+        // Tetap dihitung dari saat masuk, walau terus dipakai atau password diganti.
+        $this->travel(13)->hours();
+        $this->send($a, 'POST', '/auth/password', ['old' => 'rahasia-uji', 'password' => 'password-baru'])->assertOk();
+        $this->travel(10)->hours();
+        $this->assertSame(3600, $this->send($a, 'GET', '/boot')->assertOk()->json('session_left'));
+        $this->travel(3599)->seconds();
+        $this->send($a, 'GET', '/boot')->assertOk();
+        $this->travel(1)->seconds();
+        $this->send($a, 'GET', '/boot')->assertStatus(401);
+        $this->send($a, 'GET', '/auth')->assertJson(['user' => null]);
+        $b = $this->sessionOf($this->send(null, 'POST', '/auth/login', ['username' => 'bos', 'password' => 'password-baru']));
+        $this->assertSame(86400, $this->send($b, 'GET', '/boot')->assertOk()->json('session_left'));
+    }
+
     public function test_ganti_password_mengeluarkan_perangkat_lain(): void
     {
         $user = ['username' => 'bos', 'name' => 'Bos', 'password' => ' spasi depan '];

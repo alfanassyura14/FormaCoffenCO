@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Middleware\EndOldSession;
 use App\Models\User;
 use App\Support\Input;
 use Illuminate\Support\Facades\Auth;
@@ -124,6 +125,7 @@ class UserService extends Service
         }
         RateLimiter::clear($key);
         session()->regenerate();
+        EndOldSession::start();
 
         return Auth::user();
     }

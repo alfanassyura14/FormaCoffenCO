@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\UserError;
+use App\Http\Middleware\EndOldSession;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureMenu;
 use App\Http\Middleware\EnsureSignedIn;
@@ -21,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Input dirapikan sendiri di App\Support\Input, supaya password tidak ikut dipotong spasinya.
         $middleware->remove([TrimStrings::class, ConvertEmptyStringsToNull::class]);
+        $middleware->web(append: [EndOldSession::class]);
         $middleware->alias(['masuk' => EnsureSignedIn::class, 'admin' => EnsureAdmin::class, 'boleh' => EnsureMenu::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
