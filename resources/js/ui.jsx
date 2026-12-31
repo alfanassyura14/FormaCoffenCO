@@ -9,6 +9,10 @@ const PATHS = {
   stok: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
   po: 'M9 4h6v3H9zM9 5.500H5V21h14V5.500h-4M8.500 12h7M8.500 16h4',
   supplier: 'M3 6h11v11H3zM14 10h4l3 3.500V17h-7M5.500 18.500a2 2 0 1 0 4 0 2 2 0 1 0-4 0M15.500 18.500a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  refund: 'M4 9h11a5 5 0 0 1 0 10H8M8 5L4 9l4 4',
+  absen: 'M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16M9 9.500v1M15 9.500v1M9 14.500c1.700 1.400 4.300 1.400 6 0',
+  jadwal: 'M4 6h16v14H4zM4 10.500h16M8.500 3.500V8M15.500 3.500V8M8 14.500h3',
+  cuti: 'M4 19h16M6 19c0-6 3-9 6-9M12 10c-1-3-4-4-6-2.500M12 10c-3-1-6 0-6.500 2.500M12 10c1-3 4-4 6-2.500M12 10c3-1 6 0 6.500 2.500M12 10V9',
   laporan: 'M5 20V10M12 20V4M19 20v-7',
   pengguna: 'M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 20.500c0-4 3.500-6 8-6s8 2 8 6',
   setelan: 'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
@@ -131,7 +135,7 @@ export function Receipt({ order, settings }) {
       <p className="tot"><span>Total</span><span>{rp(order.total)}</span></p>
       <><p><span>{tr(order.method)}</span><span>{nf(order.received)}</span></p>{order.method === 'Tunai' && <p><span>Change</span><span>{nf(order.change)}</span></p>}</>
       <hr />
-      <p className="c">{order.status === 'void' ? 'TRANSACTION VOIDED' : settings.footer}</p>
+      <p className="c">{order.status === 'void' ? (order.refund ? 'TRANSACTION REFUNDED' : 'TRANSACTION VOIDED') : settings.footer}</p>
       {order.status !== 'void' && settings.wifi_name && <><hr /><p><span>WiFi</span><b>{settings.wifi_name}</b></p>{settings.wifi_password && <p><span>Password</span><b>{settings.wifi_password}</b></p>}</>}
     </div>
   );

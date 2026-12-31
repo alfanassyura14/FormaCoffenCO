@@ -74,6 +74,10 @@ class UserService extends Service
             }
             // Tanda # tidak boleh ada di username biasa, jadi tidak mungkin bentrok.
             $user->forceFill(['username' => '#'.$id, 'active' => false, 'deleted' => true])->save();
+            // Data wajah tidak disimpan lebih lama dari akunnya.
+            DB::table('faces')->where('user_id', $id)->delete();
+            DB::table('schedules')->where('user_id', $id)->where('date', '>=', $this->today())->delete();
+            DB::table('leaves')->where(['user_id' => $id, 'status' => 'menunggu'])->update(['status' => 'batal', 'decided_by' => $by->name, 'decided_at' => $this->now()]);
             $this->endSessions($id);
         });
     }

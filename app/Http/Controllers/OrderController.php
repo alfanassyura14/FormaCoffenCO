@@ -19,11 +19,6 @@ class OrderController extends Controller
         return $this->ok($this->orders->checkout($r->json()->all(), $r->user()));
     }
 
-    public function void(Request $r, int $id)
-    {
-        return $this->ok($this->orders->void($id, $r->json()->all()));
-    }
-
     public function queue()
     {
         return $this->ok($this->orders->queue());

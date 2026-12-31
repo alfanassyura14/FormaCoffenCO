@@ -1,14 +1,18 @@
 <?php
 
+use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BootController;
 use App\Http\Controllers\CashController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LeaveController;
 use App\Http\Controllers\MenuController;
 use App\Http\Controllers\OptionGroupController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PurchaseController;
+use App\Http\Controllers\RefundController;
+use App\Http\Controllers\ScheduleController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ShiftController;
 use App\Http\Controllers\StockController;
@@ -41,14 +45,32 @@ Route::middleware('masuk')->group(function () {
     Route::middleware('boleh:dashboard')->group(function () {
         Route::get('/dashboard', DashboardController::class);
     });
+    Route::middleware('boleh:refund')->group(function () {
+        Route::get('/refunds', [RefundController::class, 'index']);
+        Route::post('/refunds', [RefundController::class, 'store']);
+        Route::get('/refunds/orders', [RefundController::class, 'search']);
+        Route::get('/refunds/{id}', [RefundController::class, 'show']);
+    });
     Route::middleware('boleh:laporan')->group(function () {
         Route::get('/cash', [CashController::class, 'index']);
         Route::post('/cash', [CashController::class, 'store']);
         Route::post('/cash/transfer', [CashController::class, 'transfer']);
         Route::delete('/cash/{id}', [CashController::class, 'destroy']);
         Route::get('/sales', [OrderController::class, 'index']);
-        Route::post('/orders/{id}/void', [OrderController::class, 'void']);
         Route::get('/shifts', [ShiftController::class, 'index']);
+    });
+    Route::middleware('boleh:absen')->group(function () {
+        Route::get('/attendance/me', [AttendanceController::class, 'mine']);
+        Route::post('/attendance', [AttendanceController::class, 'clock']);
+    });
+    Route::middleware('boleh:jadwal')->group(function () {
+        Route::get('/schedules', [ScheduleController::class, 'show']);
+    });
+    Route::middleware('boleh:cuti')->group(function () {
+        Route::get('/leaves', [LeaveController::class, 'index']);
+        Route::post('/leaves', [LeaveController::class, 'store']);
+        Route::get('/leaves/{id}', [LeaveController::class, 'show']);
+        Route::post('/leaves/{id}/cancel', [LeaveController::class, 'cancel']);
     });
     Route::middleware('boleh:stok')->group(function () {
         Route::post('/ingredients', [StockController::class, 'store']);
@@ -98,6 +120,19 @@ Route::middleware('masuk')->group(function () {
         Route::put('/settings', [SettingController::class, 'update']);
     });
     Route::middleware('admin')->group(function () {
+        Route::get('/waiting', [BootController::class, 'waiting']);
+        Route::post('/refunds/{id}/approve', [RefundController::class, 'approve']);
+        Route::post('/refunds/{id}/reject', [RefundController::class, 'reject']);
+        Route::get('/attendance', [AttendanceController::class, 'team']);
+        Route::get('/attendance/{id}/{kind}', [AttendanceController::class, 'photo'])->whereIn('kind', ['in', 'out']);
+        Route::get('/faces', [AttendanceController::class, 'people']);
+        Route::post('/faces/{id}', [AttendanceController::class, 'register']);
+        Route::delete('/faces/{id}', [AttendanceController::class, 'forget']);
+        Route::put('/schedules', [ScheduleController::class, 'save']);
+        Route::put('/schedules/shifts', [ScheduleController::class, 'shifts']);
+        Route::post('/schedules/copy', [ScheduleController::class, 'copy']);
+        Route::post('/leaves/{id}/approve', [LeaveController::class, 'approve']);
+        Route::post('/leaves/{id}/reject', [LeaveController::class, 'reject']);
         Route::get('/users', [UserController::class, 'index']);
         Route::post('/users', [UserController::class, 'store']);
         Route::put('/users/{id}', [UserController::class, 'update']);

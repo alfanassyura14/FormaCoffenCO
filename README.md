@@ -53,7 +53,7 @@ Judul, tombol, label, dan pesan memakai bahasa Inggris; kalimat keterangan memak
 
 Saat pertama dibuka, aplikasi meminta Anda membuat akun admin. Pengguna lain ditambahkan, diubah, dan dihapus dari halaman Users. Riwayat shift pengguna yang dihapus tetap ada di laporan.
 
-- Kasir: menu yang dipilihkan admin di Users > Edit > Menu access. Bawaannya Cashier dan Barista. Setelah masuk langsung ke menu pertamanya.
+- Kasir: menu yang dipilihkan admin di Users > Edit > Menu access. Bawaannya Cashier, Barista, Refunds, dan tiga menu Team. Setelah masuk langsung ke menu pertamanya.
 - Admin: semua halaman. Hanya admin yang bisa membuka Users. Setelah masuk langsung ke Dashboard.
 
 Akun demo ditampilkan di halaman masuk saat menjalankan `php artisan pos:demo`. Aplikasi hanya bisa dibuka dari komputer ini.
@@ -79,6 +79,25 @@ Daftar nama dan nomor telepon supplier ada di Master Data > Suppliers. Pesanan k
 - PO berstatus Ordered belum mengubah stok dan kas, dan masih bisa diubah atau dibatalkan.
 - Receive goods: jumlah dan harga boleh disesuaikan dengan nota. Stok bertambah dan uangnya keluar dari Kas atau Bank saat itu juga.
 - Penerimaan bisa dibatalkan selama stok bahannya belum berubah lagi dan shift yang membayarnya belum ditutup.
+
+## Unduh laporan
+
+Tombol Download CSV di Reports mengunduh isi tab yang sedang dibuka (Cash book, Sales, atau Shifts), sesuai tanggal dan pencarian yang dipilih. Pemisah kolomnya koma. Kalau Excel menampilkan semuanya di satu kolom, buka lewat Data > From Text/CSV.
+
+## Absen, jadwal, dan cuti
+
+- Kamera dan GPS hanya diizinkan browser di alamat HTTPS atau `localhost`. Lewat `http://192.168.x.x` absen tidak bisa dipakai.
+- Persiapan: isi lokasi kafe di Settings, lalu daftarkan wajah tiap karyawan di Attendance > Faces.
+- Wajah dikenali di perangkat dengan face-api (MIT, model di `public/face`). Yang dikirim ke server hanya ciri wajah, satu foto kecil, dan lokasi. Foto dihapus setelah 90 hari, dan ciri wajah ikut terhapus bersama akunnya.
+- Server mencocokkan wajah (batas 0,5), jarak ke kafe, dan ketelitian GPS (paling meleset 150 m).
+- Jadwal hanya bisa diubah admin: atur jam tiap shift lewat Schedule > Shift hours, pilih shift atau Libur, lalu ketuk harinya. Jam yang diubah berlaku untuk jadwal hari ini dan seterusnya. Cuti yang disetujui tampil sebagai Leave di jadwal.
+
+## Refund
+
+- Kasir mengajukan dari menu Refunds: cari nomor struk, isi alasan, dan pilih apakah pesanannya sudah dibuat. Refund selalu untuk satu transaksi penuh.
+- Kas, stok, dan laporan baru berubah setelah admin menekan Approve. Refund yang diajukan admin langsung disetujui.
+- Bahan pesanan yang sudah dibuat tidak dikembalikan ke stok dan tetap dihitung sebagai biaya.
+- Uangnya dikembalikan sendiri ke tamu; aplikasi hanya mencatat.
 
 ## Gambar menu
 

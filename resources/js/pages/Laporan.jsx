@@ -1,11 +1,26 @@
 import { Fragment, useState } from 'react';
-import { api, fdate, ftime, presets, rp, tr, typeName, useAct, useApp, useData, ymd } from '../lib.js';
+import { api, downloadCsv, fdate, ftime, presets, rp, tr, typeName, useAct, useApp, useData, ymd } from '../lib.js';
 import { Confirm, Field, Modal, Money, Range, Receipt, Search, Seg, Skeleton } from '../ui.jsx';
 import { DiffTag, ShiftReceipt, diffText, diffs } from '../Shift.jsx';
 
+/** Transaksi lama yang dibatalkan sebelum ada refund tetap tertulis Voided. */
+const saleStatus = (o) => (o.status === 'void' ? ['fail', o.refund ? 'Refunded' : 'Voided'] : o.refund === 'menunggu' ? ['over', 'Refund pending'] : ['good', 'Paid']);
+
+const day = (s) => s?.slice(0, 10), hour = (s) => s && ftime(s);
+const cashNote = (r) => (r.source === 'penjualan' ? r.note.replace(/, (Tunai|Kartu)$/, (_, m) => ', ' + tr(m)) : r.note);
+/** Isi CSV tiap tab: baris judul, lalu datanya. Angka ditulis polos supaya bisa dijumlahkan. */
+const CSV = {
+  kas: ['cash-book', (rows) => [['Date', 'Time', 'Category', 'Note', 'Account', 'Money in', 'Money out'],
+    ...rows.map((r) => [day(r.at), hour(r.at), tr(r.category), cashNote(r), tr(r.account), r.kind === 'in' ? r.amount : '', r.kind === 'out' ? r.amount : ''])]],
+  jual: ['sales', (rows) => [['Date', 'Time', 'Order', 'Type', 'Customer', 'Cashier', 'Menu', 'Subtotal', 'Discount', 'PB1', 'Total', 'Payment', 'Status', 'Refunded or voided on', 'Reason'],
+    ...rows.map((o) => [day(o.paid_at), hour(o.paid_at), o.code, typeName(o), o.customer, o.cashier, o.items.map((i) => `${i.qty} ${[i.name, ...i.options.map((x) => x.name)].join(', ')}`).join(' | '), o.subtotal, o.discount, o.tax, o.total, tr(o.method), saleStatus(o)[1], day(o.voided_at), o.void_reason])]],
+  shift: ['shifts', (rows) => [['Opened date', 'Opened time', 'Closed date', 'Closed time', 'Cashier', 'Closed by', 'Opening cash', ...['Cash', 'QRIS', 'Card', 'Transfer'].flatMap((m) => [m + ' expected', m + ' counted', m + ' difference']), 'Note'],
+    ...rows.map((s) => [day(s.opened_at), hour(s.opened_at), day(s.closed_at), hour(s.closed_at), s.cashier, s.closed_by, s.opening, ...[s, ...s.noncash].flatMap((m) => (s.closed_at ? [m.expected, m.counted, m.diff] : ['', '', ''])), s.note])]],
+};
+
 export default function Laporan() {
-  const { settings, refresh } = useApp();
-  const [range, setRange] = useState(() => presets()[2].slice(1));
+  const { settings, can, refund, toast } = useApp();
+  const [range, setRange] = useState(() => presets()[0].slice(1));
   const [tab, setTab] = useState('kas');
   const [q, setQ] = useState('');
   const [modal, setModal] = useState(null);
@@ -21,11 +36,12 @@ export default function Laporan() {
   const when = (at) => `${fdate(at)} ${ftime(at)} ${fdate(at, { weekday: 'long', month: 'long' })}`;
   const money = (n) => `${n} ${rp(n)}`;
   const kas = cash.rows.filter((r) => hit(tr(r.category), r.category, r.note, tr(r.account), r.account, r.kind === 'in' ? 'in masuk' : 'out keluar', money(r.amount), when(r.at)));
-  const jual = sales.filter((o) => hit(o.code, typeName(o), o.customer, o.cashier, tr(o.method), o.method, o.status === 'void' ? 'voided dibatalkan' : 'paid lunas', money(o.total), when(o.paid_at), ...o.items.flatMap((i) => [i.name, ...i.options.map((x) => x.name)])));
+  const jual = sales.filter((o) => hit(o.code, typeName(o), o.customer, o.cashier, tr(o.method), o.method, saleStatus(o)[1], o.status === 'void' ? 'dibatalkan' : 'lunas', money(o.total), when(o.paid_at), ...o.items.flatMap((i) => [i.name, ...i.options.map((x) => x.name)])));
   const laci = shifts.filter((s) => hit(s.cashier, s.note, s.closed_at ? diffs(s).map((m) => tr(m.method) + ' ' + diffText(m.diff)).join(' ') : 'still open', when(s.opened_at)));
   const off = (rows, sign) => rows.reduce((a, s) => a + Math.max(0, sign * (s.diff || 0)), 0);
   const people = [...Map.groupBy(laci.filter((s) => s.closed_at), (s) => s.user_id).values()];
   const found = { kas, jual, shift: laci }[tab].length;
+  const download = () => { const [name, build] = CSV[tab]; downloadCsv(`${name}_${range[0]}_${range[1]}.csv`, build({ kas, jual, shift: laci }[tab])); toast('CSV downloaded'); };
   const flow = (k) => kas.filter((r) => r.kind === k && r.source !== 'transfer').reduce((a, r) => a + r.amount, 0);
   const lunas = jual.filter((o) => o.status === 'paid'), scope = words.length ? 'Matching the search' : 'In this period';
   // Kelompokkan per hari; data sudah urut dari yang terbaru.
@@ -45,10 +61,10 @@ export default function Laporan() {
           : <><div><span>Sales</span><b>{rp(lunas.reduce((a, o) => a + o.total, 0))}</b><small>{scope}</small></div><div><span>Paid transactions</span><b>{lunas.length}</b><small>{scope}</small></div></>}
       </section>
       <div className="between"><Seg label="View" value={tab} onChange={setTab} options={[['kas', 'Cash book'], ['jual', 'Sales'], ['shift', 'Shifts']]} /><Range value={range} onChange={setRange} /></div>
-      <div className="find"><Search label={tab === 'kas' ? 'Search category, note, account, date, or amount' : tab === 'shift' ? 'Search cashier, note, or date' : 'Search item, number, customer, cashier, or payment method'} value={q} onChange={setQ} />{words.length > 0 && <span className="muted" role="status">{found} results</span>}</div>
+      <div className="find"><Search label={tab === 'kas' ? 'Search category, note, account, date, or amount' : tab === 'shift' ? 'Search cashier, note, or date' : 'Search item, number, customer, cashier, or payment method'} value={q} onChange={setQ} />{words.length > 0 && <span className="muted" role="status">{found} results</span>}<button type="button" className="btn small white" disabled={!found} onClick={download}>Download CSV</button></div>
       <div className="scroll card flush">
         {tab === 'kas' ? <><table><thead><tr><th>Time</th><th>Category</th><th className="hide-m">Note</th><th className="hide-m">Account</th><th className="r">Amount</th><th><span className="sr">Actions</span></th></tr></thead>
-          <tbody>{perDay(kas, 'at').map(([d, rows]) => <Fragment key={d}><tr className="day"><th colSpan={6}>{dayName(d)}</th></tr>{rows.map((r) => <tr key={r.id}><td className="nw dim">{ftime(r.at)}</td><td><b>{tr(r.category)}</b></td><td className="hide-m">{r.source === 'penjualan' ? r.note.replace(/, (Tunai|Kartu)$/, (_, m) => ', ' + tr(m)) : r.note}</td><td className="hide-m">{tr(r.account)}</td><td className="r"><b className={r.kind === 'in' ? 'plus' : 'minus'}>{r.kind === 'in' ? '+' : '−'}{rp(r.amount)}</b></td><td className="r">{['manual', 'transfer'].includes(r.source) && <button type="button" className="link" onClick={() => setModal({ del: r })}>Delete</button>}</td></tr>)}</Fragment>)}</tbody></table>
+          <tbody>{perDay(kas, 'at').map(([d, rows]) => <Fragment key={d}><tr className="day"><th colSpan={6}>{dayName(d)}</th></tr>{rows.map((r) => <tr key={r.id}><td className="nw dim">{ftime(r.at)}</td><td><b>{tr(r.category)}</b></td><td className="hide-m">{cashNote(r)}</td><td className="hide-m">{tr(r.account)}</td><td className="r"><b className={r.kind === 'in' ? 'plus' : 'minus'}>{r.kind === 'in' ? '+' : '−'}{rp(r.amount)}</b></td><td className="r">{['manual', 'transfer'].includes(r.source) && <button type="button" className="link" onClick={() => setModal({ del: r })}>Delete</button>}</td></tr>)}</Fragment>)}</tbody></table>
           {!kas.length && <p className="empty">{words.length ? 'No matching entries in this period.' : 'No cash entries in this period.'}</p>}</>
         : tab === 'shift' ? <><table className="tight"><thead><tr><th>Opened</th><th>Cashier</th><th className="hide-m">Closed</th><th className="r hide-m">Opening cash</th><th className="r">Cash</th><th className="r hide-m">QRIS</th><th className="r hide-m">Card</th><th className="r hide-m">Transfer</th></tr></thead>
           <tbody>{laci.map((s) => <tr key={s.id} className="pick" onClick={() => setModal({ shift: s })}><td className="nw dim">{fdate(s.opened_at)}, {ftime(s.opened_at)}</td><td><button type="button" className="cell">{s.cashier}</button></td><td className="nw dim hide-m">{s.closed_at ? `${fdate(s.closed_at)}, ${ftime(s.closed_at)}` : '-'}</td><td className="r hide-m">{rp(s.opening)}</td><td className="r">{s.closed_at ? <DiffTag diff={s.diff} /> : <span className="tag live">Still open</span>}</td>{s.noncash.map((m) => <td key={m.method} className="r hide-m">{m.diff === null ? '-' : <DiffTag diff={m.diff} />}</td>)}</tr>)}
@@ -56,7 +72,7 @@ export default function Laporan() {
             {people.map((rows) => <tr key={rows[0].user_id}><td className="dim nw">{rows.length} shifts</td><td><b>{rows[0].cashier}</b></td><td className="hide-m" colSpan={2}>{rows.filter((s) => diffs(s).some((m) => m.diff)).length} times off</td>{['Tunai', 'QRIS', 'Kartu', 'Transfer'].map((k) => <td key={k} className={'r' + (k === 'Tunai' ? '' : ' hide-m')}><DiffTag diff={rows.reduce((a, s) => a + (diffs(s).find((m) => m.method === k)?.diff || 0), 0)} /></td>)}</tr>)}</tbody></table>
           {!laci.length && <p className="empty">{words.length ? 'No matching shifts in this period.' : 'No shifts in this period.'}</p>}</>
         : <><table><thead><tr><th>Time</th><th>Order</th><th className="hide-m">Menu</th><th className="hide-m">Cashier</th><th className="hide-m">Payment</th><th className="hide-m">Status</th><th className="r">Total</th></tr></thead>
-          <tbody>{perDay(jual, 'paid_at').map(([d, rows]) => <Fragment key={d}><tr className="day"><th colSpan={6}>{dayName(d)}</th><td className="r">{rp(rows.reduce((a, o) => a + (o.status === 'paid' ? o.total : 0), 0))}</td></tr>{rows.map((o) => <tr key={o.id} className={'pick' + (o.status === 'void' ? ' void' : '')} onClick={() => setModal({ sale: o })}><td className="nw dim">{ftime(o.paid_at)}</td><td><button type="button" className="cell">{o.customer || typeName(o)}<small>{o.code}</small></button></td><td className="clip hide-m">{o.items.map((i) => `${i.qty} ${i.name}`).join(', ')}</td><td className="hide-m">{o.cashier}</td><td className="hide-m">{tr(o.method)}</td><td className="hide-m"><span className={'tag ' + (o.status === 'void' ? 'fail' : 'good')}>{o.status === 'void' ? 'Voided' : 'Paid'}</span></td><td className="r"><b>{rp(o.total)}</b></td></tr>)}</Fragment>)}</tbody></table>
+          <tbody>{perDay(jual, 'paid_at').map(([d, rows]) => <Fragment key={d}><tr className="day"><th colSpan={6}>{dayName(d)}</th><td className="r">{rp(rows.reduce((a, o) => a + (o.status === 'paid' ? o.total : 0), 0))}</td></tr>{rows.map((o) => <tr key={o.id} className={'pick' + (o.status === 'void' ? ' void' : '')} onClick={() => setModal({ sale: o })}><td className="nw dim">{ftime(o.paid_at)}</td><td><button type="button" className="cell">{o.customer || typeName(o)}<small>{o.code}</small></button></td><td className="clip hide-m">{o.items.map((i) => `${i.qty} ${i.name}`).join(', ')}</td><td className="hide-m">{o.cashier}</td><td className="hide-m">{tr(o.method)}</td><td className="hide-m"><span className={'tag ' + saleStatus(o)[0]}>{saleStatus(o)[1]}</span></td><td className="r"><b>{rp(o.total)}</b></td></tr>)}</Fragment>)}</tbody></table>
           {!jual.length && <p className="empty">{words.length ? 'No matching transactions in this period.' : 'No transactions in this period.'}</p>}</>}
       </div>
       {modal?.kind && <Entry kind={modal.kind} onClose={() => setModal(null)} onSaved={reload} />}
@@ -66,9 +82,8 @@ export default function Laporan() {
         {modal.shift.prev && <p className="muted">Shift sebelumnya ({modal.shift.prev.cashier}) ditutup dengan {rp(modal.shift.prev.counted)}. Kalau modal awalnya berbeda, cek apakah ada uang yang disetor atau diambil di antaranya.</p>}
         <button type="button" className="btn main" onClick={() => print()}>Print</button></div></Modal>}
       {modal?.sale && <Modal title={'Transaction ' + modal.sale.code} onClose={() => setModal(null)}><div className="stack"><Receipt order={modal.sale} settings={settings} />
-        {modal.sale.status === 'void' && <p className="muted">Dibatalkan {fdate(modal.sale.voided_at)}. Alasan: {modal.sale.void_reason}</p>}
-        <div className="row2">{modal.sale.status === 'paid' && <button className="btn soft" onClick={() => setModal({ void: modal.sale })}>Void transaction</button>}<button className="btn main" onClick={() => print()}>Reprint</button></div></div></Modal>}
-      {modal?.void && <Confirm reason title={'Void ' + modal.void.code} text={`${rp(modal.void.total)} dicatat sebagai uang kembali ke tamu, dan stok bahannya dikembalikan.`} yes="Void transaction" onClose={() => setModal(null)} onYes={async (reason) => { await api(`/orders/${modal.void.id}/void`, 'POST', { reason }); await Promise.all([reload(), refresh()]); }} />}
+        {modal.sale.status === 'void' && <p className="muted">{modal.sale.refund ? 'Uangnya dikembalikan' : 'Dibatalkan'} {fdate(modal.sale.voided_at)}. Alasan: {modal.sale.void_reason}</p>}
+        <div className="row2">{modal.sale.status === 'paid' && modal.sale.refund !== 'menunggu' && can('refund') && <button className="btn soft" onClick={() => refund(modal.sale)}>Refund</button>}<button className="btn main" onClick={() => print()}>Reprint</button></div></div></Modal>}
     </main>
   );
 }

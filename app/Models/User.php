@@ -15,9 +15,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 class User extends Authenticatable
 {
     /** Menu yang bisa diberikan ke akun kasir. Pengguna tidak termasuk, supaya tidak ada yang bisa menaikkan haknya sendiri. */
-    public const MENUS = ['kasir', 'barista', 'dashboard', 'laporan', 'stok', 'po', 'menu', 'supplier', 'setelan'];
+    public const MENUS = ['kasir', 'barista', 'dashboard', 'refund', 'laporan', 'absen', 'jadwal', 'cuti', 'stok', 'po', 'menu', 'supplier', 'setelan'];
 
-    private const DEFAULT_MENUS = ['kasir', 'barista'];
+    private const DEFAULT_MENUS = ['kasir', 'barista', 'refund', 'absen', 'jadwal', 'cuti'];
 
     public $timestamps = false;
 

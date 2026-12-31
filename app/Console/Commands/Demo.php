@@ -4,10 +4,13 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use App\Services\CashService;
+use App\Services\LeaveService;
 use App\Services\MenuService;
 use App\Services\OptionService;
 use App\Services\OrderService;
 use App\Services\PurchaseService;
+use App\Services\RefundService;
+use App\Services\ScheduleService;
 use App\Services\SettingService;
 use App\Services\ShiftService;
 use App\Services\StockService;
@@ -123,6 +126,37 @@ class Demo extends Command
         return $a[(int) floor($this->rnd() * count($a))];
     }
 
+    /** Jadwal, absen, dan cuti contoh. Hanya di database demo. */
+    private function team(Carbon $now, array $people, User $admin): void
+    {
+        $shifts = app(ScheduleService::class)->saveShifts([['name' => 'Shift 1', 'start' => '08:00', 'end' => '16:00'], ['name' => 'Shift 2', 'start' => '14:00', 'end' => '22:00']]);
+        $shift = fn (int $i, int $d) => ['shift_id' => ($s = $shifts[($i + $d) % 2])['id'], 'start' => $s['start'], 'end' => $s['end'], 'note' => $s['name']];
+        for ($d = -13; $d <= 7; $d++) {
+            $date = $now->copy()->addDays($d);
+            foreach ($people as $i => $u) {
+                if ($date->dayOfWeek === $i + 1) {
+                    DB::table('schedules')->insert(['user_id' => $u->id, 'date' => $date->format('Y-m-d'), 'off' => true]);
+
+                    continue;
+                }
+                $s = $shift($i, $d + 14);
+                DB::table('schedules')->insert(['user_id' => $u->id, 'date' => $date->format('Y-m-d'), ...$s]);
+                if ($d < 0 && ! ($i === 1 && $d === -3)) {
+                    $at = fn (string $time, int $min) => $date->copy()->setTimeFromTimeString($time)->addMinutes($min)->format('Y-m-d\TH:i:s');
+                    DB::table('attendances')->insert([
+                        'user_id' => $u->id, 'name' => $u->name, 'date' => $date->format('Y-m-d'), 'start' => $s['start'], 'end' => $s['end'],
+                        'in_at' => $at($s['start'], $d % 5 ? -4 - $i : 12), 'in_distance' => 8 + $i, 'in_score' => 0.3, 'out_at' => $at($s['end'], 3), 'out_distance' => 11, 'out_score' => 0.3,
+                    ]);
+                }
+            }
+        }
+        Carbon::setTestNow($now);
+        $leaves = app(LeaveService::class);
+        $ask = fn (User $u, string $type, int $from, int $to, string $reason) => $leaves->request(['type' => $type, 'date_from' => $now->copy()->addDays($from)->format('Y-m-d'), 'date_to' => $now->copy()->addDays($to)->format('Y-m-d'), 'reason' => $reason], $u)['id'];
+        $leaves->approve($ask($people[1], 'izin', 1, 1, 'Urusan keluarga'), $admin);
+        $ask($people[0], 'tahunan', 5, 7, 'Pulang kampung');
+    }
+
     private function fill(): void
     {
         [$orders, $stock, $cash, $shifts, $options] = [app(OrderService::class), app(StockService::class), app(CashService::class), app(ShiftService::class), app(OptionService::class)];
@@ -131,6 +165,8 @@ class Demo extends Command
         foreach ($this->option('utama') ? array_filter($users, fn ($u) => $u['role'] === 'kasir') : $users as $u) {
             app(UserService::class)->save(null, $u);
         }
+        $refunds = app(RefundService::class);
+        $admin = new User(['name' => 'Admin', 'role' => 'admin']);
         [$kasir, $sari] = [User::firstWhere('username', 'kasir'), User::firstWhere('username', 'sari')];
         $this->option('utama') || app(SettingService::class)->save(['name' => 'Pos Cafe', 'address' => 'Jl. Contoh No. 10', 'tax_rate' => 10, 'footer' => 'Terima kasih, sampai jumpa lagi!', 'wifi_name' => 'Contoh WiFi', 'wifi_password' => 'contoh-1234']);
         $now = Carbon::now();
@@ -200,7 +236,12 @@ class Demo extends Command
                     'method' => $this->pick(['Tunai', 'Tunai', 'QRIS', 'QRIS', 'QRIS', 'Kartu', 'Transfer']), 'discount' => $this->rnd() < 0.08 ? 5000 : 0, 'received' => 1000000,
                 ], $cashier));
                 if ($i === 5 && $d % 5 === 2) {
-                    $orders->void($o['id'], ['reason' => $this->pick(['Salah input pesanan', 'Tamu batal memesan'])]);
+                    $refund = $refunds->request(['order_id' => $o['id'], 'reason' => $this->pick(['Salah input pesanan', 'Tamu batal memesan']), 'restock' => true], $cashier);
+                    $refunds->approve($refund['id'], $admin);
+                }
+                if ($i === 3 && $d >= self::DAYS - 1) { // kemarin ditolak, hari ini masih menunggu
+                    $refund = $refunds->request(['order_id' => $o['id'], 'reason' => 'Tamu komplain rasanya', 'restock' => false], $cashier);
+                    $d === self::DAYS || $refunds->reject($refund['id'], ['note' => 'Minuman sudah diganti baru'], $admin);
                 }
             }
             if ($d === self::DAYS) {
@@ -241,6 +282,8 @@ class Demo extends Command
             Carbon::setTestNow($now->copy()->subMinutes(80));
             $shifts->open(['opening' => $drawer()], $kasir);
         }
+
+        $this->option('utama') || $this->team($now, [$kasir, $sari], $admin);
 
         // Dua PO yang masih ditunggu
         $all = $stock->ingredients();

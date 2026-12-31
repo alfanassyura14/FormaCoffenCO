@@ -25,7 +25,7 @@ class HapusDemo extends Command
             return self::FAILURE;
         }
         DB::transaction(function () {
-            foreach (['cash', 'order_items', 'orders', 'shifts', 'purchase_items', 'purchases'] as $table) {
+            foreach (['cash', 'refunds', 'order_items', 'orders', 'shifts', 'purchase_items', 'purchases'] as $table) {
                 DB::table($table)->delete();
             }
             DB::table('stock_moves')->where('type', '<>', 'awal')->delete();
@@ -40,6 +40,10 @@ class HapusDemo extends Command
                 $user = User::firstWhere('username', $u['username']);
                 if ($user && ! $user->isAdmin() && Hash::check($u['password'], $user->password)) {
                     DB::table('sessions')->where('user_id', $user->id)->delete();
+                    DB::table('attendance_photos')->whereIn('attendance_id', DB::table('attendances')->where('user_id', $user->id)->select('id'))->delete();
+                    foreach (['faces', 'attendances', 'schedules', 'leaves'] as $table) {
+                        DB::table($table)->where('user_id', $user->id)->delete();
+                    }
                     $user->delete();
                 }
             }

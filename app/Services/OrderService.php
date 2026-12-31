@@ -27,8 +27,9 @@ class OrderService extends Service
         }
         $items = DB::table('order_items')->whereIntegerInRaw('order_id', array_column($orders, 'id'))->orderBy('id')->get()
             ->map(fn ($i) => self::withOptions((array) $i))->groupBy('order_id');
+        $refunds = DB::table('refunds')->whereIntegerInRaw('order_id', array_column($orders, 'id'))->orderBy('id')->pluck('status', 'order_id'); // yang terakhir
 
-        return array_map(fn ($o) => [...$o, 'items' => $items->get($o['id'], collect())->all()], $orders);
+        return array_map(fn ($o) => [...$o, 'items' => $items->get($o['id'], collect())->all(), 'refund' => $refunds[$o['id']] ?? null], $orders);
     }
 
     public function find(int $id): array
@@ -127,9 +128,10 @@ class OrderService extends Service
         return $prefix.str_pad((string) ($this->sum('SELECT MAX(CAST(SUBSTR(code,8) AS UNSIGNED)) AS v FROM orders WHERE code LIKE ?', $prefix.'%') + 1), 3, '0', STR_PAD_LEFT);
     }
 
-    public function void(int $id, array $b): array
+    /** Hanya lewat RefundService, setelah disetujui admin. Tanpa $restock, bahan yang sudah terpakai tetap menjadi biaya. */
+    public function void(int $id, array $b, bool $restock = true): array
     {
-        return $this->tx(function () use ($id, $b) {
+        return $this->tx(function () use ($id, $b, $restock) {
             $o = $this->get('SELECT * FROM orders WHERE id=?', $id) ?? $this->fail('Transaction not found', 404);
             if ($o['status'] !== 'paid') {
                 $this->fail('This transaction cannot be voided', 409);
@@ -137,7 +139,7 @@ class OrderService extends Service
             $reason = Input::text($b['reason'] ?? null, 'Reason', required: true);
             $at = $this->now();
             $this->run("UPDATE orders SET status='void',voided_at=?,void_reason=? WHERE id=?", $at, $reason, $id);
-            foreach ($this->all("SELECT * FROM stock_moves WHERE order_id=? AND type='pakai' ORDER BY id", $id) as $m) {
+            foreach ($restock ? $this->all("SELECT * FROM stock_moves WHERE order_id=? AND type='pakai' ORDER BY id", $id) : [] as $m) {
                 $this->stock->move($m['ingredient_id'], 'batal', -$m['qty'], -$m['value'], order_id: $id, note: 'Batal '.$o['code'], at: $at);
             }
             if ($o['total']) {

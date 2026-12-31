@@ -54,7 +54,7 @@ class ApiTest extends TestCase
         $this->assertArrayNotHasKey('expected', $opened);
         $this->send($a, 'POST', '/orders', $order)->assertStatus(409);
         $sale = $this->send($k, 'POST', '/orders', $order)->assertOk()->assertJson(['cashier' => 'Dina'])->json('id');
-        foreach ([['GET', '/dashboard'], ['GET', '/suppliers'], ['GET', '/purchases'], ['POST', '/purchases'], ['GET', '/users'], ['GET', '/sales?from=2026-01-01&to=2026-01-02'], ['POST', "/orders/$sale/void"], ['PATCH', '/menu/1'], ['PUT', '/settings'], ['GET', '/shifts?from=2026-01-01&to=2026-01-02'], ['POST', '/groups'], ['DELETE', '/groups/1']] as [$m, $p]) {
+        foreach ([['GET', '/dashboard'], ['GET', '/suppliers'], ['GET', '/purchases'], ['POST', '/purchases'], ['GET', '/users'], ['GET', '/sales?from=2026-01-01&to=2026-01-02'], ['POST', '/refunds/1/approve'], ['POST', '/refunds/1/reject'], ['GET', '/waiting'], ['GET', '/attendance?from=2026-01-01&to=2026-01-02'], ['GET', '/attendance/1/in'], ['GET', '/faces'], ['POST', '/faces/1'], ['PUT', '/schedules'], ['PUT', '/schedules/shifts'], ['POST', '/schedules/copy'], ['POST', '/leaves/1/approve'], ['POST', '/leaves/1/reject'], ['PATCH', '/menu/1'], ['PUT', '/settings'], ['GET', '/shifts?from=2026-01-01&to=2026-01-02'], ['POST', '/groups'], ['DELETE', '/groups/1']] as [$m, $p]) {
             $this->send($k, $m, $p, ['x' => 1])->assertStatus(403);
         }
 
@@ -94,12 +94,12 @@ class ApiTest extends TestCase
         $this->send($a, 'POST', '/users', [...$sari, 'menus' => ['pengguna']])->assertStatus(400);
         $id = $this->send($a, 'POST', '/users', $sari)->assertOk()->json('id');
         $k = $this->sessionOf($r = $this->send(null, 'POST', '/auth/login', $sari));
-        $this->assertSame(['kasir', 'barista'], $r->json('user.menus'));
+        $this->assertSame(['kasir', 'barista', 'refund', 'absen', 'jadwal', 'cuti'], $r->json('user.menus'));
 
         // menu => alamat yang dibukanya; tiap menu hanya membuka miliknya sendiri.
         $open = [
-            'barista' => ['/queue'], 'dashboard' => ['/dashboard'], 'laporan' => ['/cash?from=2026-01-01&to=2026-01-02', '/sales?from=2026-01-01&to=2026-01-02', '/shifts?from=2026-01-01&to=2026-01-02'],
-            'stok' => ['/ingredients', '/moves'], 'po' => ['/purchases', '/ingredients', '/suppliers'], 'menu' => ['/ingredients'], 'supplier' => ['/suppliers'],
+            'barista' => ['/queue'], 'refund' => ['/refunds', '/refunds/orders?q=abc'], 'dashboard' => ['/dashboard'], 'laporan' => ['/cash?from=2026-01-01&to=2026-01-02', '/sales?from=2026-01-01&to=2026-01-02', '/shifts?from=2026-01-01&to=2026-01-02'],
+            'stok' => ['/ingredients', '/moves'], 'po' => ['/purchases', '/ingredients', '/suppliers'], 'menu' => ['/ingredients'], 'supplier' => ['/suppliers'], 'absen' => ['/attendance/me'], 'jadwal' => ['/schedules?date=2026-01-01'], 'cuti' => ['/leaves'],
         ];
         $paths = array_unique(array_merge(...array_values($open)));
         foreach ($open as $menu => $allowed) {
@@ -118,7 +118,7 @@ class ApiTest extends TestCase
         }
         // Mengubah data lain tanpa mengirim menus tidak mereset aksesnya.
         $this->send($a, 'PUT', "/users/$id", [...$sari, 'name' => 'Sari W', 'password' => ''])->assertOk();
-        $this->assertSame(['supplier'], collect($this->send($a, 'GET', '/users')->json())->firstWhere('id', $id)['menus']);
+        $this->assertSame(['cuti'], collect($this->send($a, 'GET', '/users')->json())->firstWhere('id', $id)['menus']);
         $this->send($a, 'PUT', "/users/$id", [...$sari, 'password' => '', 'role' => 'admin'])->assertOk();
         $this->send($k, 'GET', '/users')->assertOk();
     }
@@ -147,6 +147,48 @@ class ApiTest extends TestCase
         $today = now()->format('Y-m-d');
         $this->assertSame('Dina', $this->send($a, 'GET', "/shifts?from=$today&to=$today")->json('0.cashier'));
         $this->assertNotSame($id, $this->send($a, 'POST', '/users', $dina)->assertOk()->json('id'));
+    }
+
+    public function test_refund_hanya_disetujui_admin(): void
+    {
+        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']));
+        [$d, $s] = array_map(function ($n) use ($a) {
+            $u = ['username' => $n, 'name' => ucfirst($n), 'role' => 'kasir', 'password' => 'kasir-uji-1', 'menus' => ['kasir', 'laporan', 'refund']];
+            $this->send($a, 'POST', '/users', $u)->assertOk();
+
+            return $this->sessionOf($this->send(null, 'POST', '/auth/login', $u));
+        }, ['dina', 'sari']);
+        $this->send($d, 'POST', '/shift/open', ['opening' => 0])->assertOk();
+        $sell = fn () => $this->send($d, 'POST', '/orders', ['type' => 'takeaway', 'method' => 'QRIS', 'customer' => 'Tamu', 'items' => [['menu_id' => 1, 'qty' => 1]]])->assertOk()->json();
+        [$x, $y] = [$sell(), $sell()];
+        // Jalan lama tanpa persetujuan sudah tidak ada.
+        $this->send($d, 'POST', "/orders/{$x['id']}/void", ['reason' => 'x'])->assertStatus(404);
+        $this->assertSame([], $this->send($d, 'GET', '/refunds/orders?q=ta')->json());
+        $this->assertCount(2, $this->send($d, 'GET', '/refunds/orders?q=tam')->json());
+        $this->send($d, 'POST', '/refunds', ['order_id' => $x['id'], 'reason' => ' ', 'restock' => true])->assertStatus(400);
+        $this->send($d, 'POST', '/refunds', ['order_id' => $x['id'], 'reason' => 'salah'])->assertStatus(400);
+        $r = $this->send($d, 'POST', '/refunds', ['order_id' => $x['id'], 'reason' => 'salah', 'restock' => true])->assertOk()->assertJson(['status' => 'menunggu', 'order' => ['status' => 'paid', 'refund' => 'menunggu']])->json('id');
+        $this->send($d, 'POST', '/refunds', ['order_id' => $x['id'], 'reason' => 'lagi', 'restock' => true])->assertStatus(409);
+        $this->assertCount(1, $this->send($d, 'GET', '/refunds/orders?q=tam')->json());
+        foreach (['approve', 'reject'] as $act) {
+            $this->send($d, 'POST', "/refunds/$r/$act", ['note' => 'x'])->assertStatus(403);
+        }
+        $this->send($s, 'GET', "/refunds/$r")->assertStatus(404);
+        $this->assertSame([], $this->send($s, 'GET', '/refunds')->json());
+        $this->assertSame(['refund' => 1, 'cuti' => 0], $this->send($a, 'GET', '/boot')->json('waiting'));
+        $this->assertNull($this->send($d, 'GET', '/boot')->json('waiting'));
+
+        $this->send($a, 'POST', "/refunds/$r/reject", ['note' => ''])->assertStatus(400);
+        $this->send($a, 'POST', "/refunds/$r/reject", ['note' => 'sudah diganti'])->assertOk()->assertJson(['status' => 'ditolak', 'decided_by' => 'Bos', 'order' => ['status' => 'paid']]);
+        $this->send($a, 'POST', "/refunds/$r/approve")->assertStatus(409);
+        // Setelah ditolak boleh diajukan lagi.
+        $r = $this->send($d, 'POST', '/refunds', ['order_id' => $x['id'], 'reason' => 'salah', 'restock' => true])->assertOk()->json('id');
+        $this->send($a, 'POST', "/refunds/$r/approve")->assertOk()->assertJson(['status' => 'disetujui', 'order' => ['status' => 'void', 'refund' => 'disetujui']]);
+        $this->send($a, 'POST', "/refunds/$r/approve")->assertStatus(409);
+        $this->send($d, 'POST', '/refunds', ['order_id' => $x['id'], 'reason' => 'lagi', 'restock' => true])->assertStatus(409);
+        // Admin yang mengajukan langsung selesai.
+        $this->send($a, 'POST', '/refunds', ['order_id' => $y['id'], 'reason' => 'komplain', 'restock' => false])->assertOk()->assertJson(['status' => 'disetujui', 'decided_by' => 'Bos']);
+        $this->send($a, 'GET', '/waiting')->assertJson(['refund' => 0]);
     }
 
     public function test_akun_keluar_sendiri_setelah_24_jam(): void

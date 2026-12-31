@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, useAct, useApp, useData } from '../lib.js';
-import { GRANTABLE, MENUS, grouped } from '../nav.js';
+import { DEFAULTS, GRANTABLE, MENUS, grouped } from '../nav.js';
 import { Field, Icon, Search, Seg, Skeleton } from '../ui.jsx';
 
 const ROLES = { admin: 'Admin', kasir: 'Cashier' };
@@ -21,7 +21,7 @@ export default function Pengguna() {
     <main>
       <header className="top"><h1>Users<em>{list.length}</em></h1><div className="acts">
         <Search label="Search users" value={q} onChange={setQ} />
-        <button type="button" className="btn small main" onClick={() => setEdit({ name: '', username: '', role: 'kasir', active: true, menus: ['kasir', 'barista'] })}>Add user</button></div></header>
+        <button type="button" className="btn small main" onClick={() => setEdit({ name: '', username: '', role: 'kasir', active: true, menus: DEFAULTS })}>Add user</button></div></header>
       <p className="muted">Admin bisa membuka semua menu. Untuk akun kasir, pilih menunya lewat Edit.</p>
       <div className="scroll card flush"><table>
         <thead><tr><th>Name</th><th className="hide-m">Username</th><th>Role</th><th className="hide-m">Status</th><th><span className="sr">Actions</span></th></tr></thead>
@@ -43,7 +43,7 @@ function Editor({ item, onBack, onSaved }) {
   const set = (d) => setV({ ...v, ...d });
   const admin = v.role === 'admin', all = GRANTABLE.map(([k]) => k);
   // Akun admin yang dijadikan kasir mulai dari akses dasar, bukan semua menu.
-  const setRole = (role) => set({ role, menus: role === 'admin' ? v.menus : item.role === 'admin' ? ['kasir', 'barista'] : v.menus });
+  const setRole = (role) => set({ role, menus: role === 'admin' ? v.menus : item.role === 'admin' ? DEFAULTS : v.menus });
   const flip = (k) => set({ menus: v.menus.includes(k) ? v.menus.filter((x) => x !== k) : [...v.menus, k] });
   const count = all.filter((k) => v.menus.includes(k)).length;
   const save = (e) => { e.preventDefault(); act(async () => { const { menus, ...rest } = v; await api(v.id ? '/users/' + v.id : '/users', v.id ? 'PUT' : 'POST', admin ? rest : { ...rest, menus }); await onSaved(); if (v.id === user.id) await refresh(); }, 'User saved'); };

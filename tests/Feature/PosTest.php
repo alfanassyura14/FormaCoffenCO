@@ -9,6 +9,7 @@ use App\Services\MenuService;
 use App\Services\OptionService;
 use App\Services\OrderService;
 use App\Services\PurchaseService;
+use App\Services\RefundService;
 use App\Services\ReportService;
 use App\Services\ShiftService;
 use App\Services\StockService;
@@ -200,6 +201,34 @@ class PosTest extends TestCase
         $this->assertSame(92000, $this->reports->report('2026-01-05', '2026-01-05')['profitLoss']['net']);
         $total = $this->reports->report('2026-01-05', '2026-01-07')['profitLoss'];
         $this->assertSame([0, 0, 300000], [$total['net'], $total['cogs'], $total['expense']]);
+    }
+
+    public function test_refund_mengubah_kas_dan_stok_hanya_setelah_disetujui(): void
+    {
+        $refunds = app(RefundService::class);
+        $milk = $this->ing('Susu segar')['qty'];
+        $bank = fn () => array_column($this->cash->balances(), 'balance', 'name')['Bank'];
+        $sell = fn () => $this->buy(['Cappuccino' => 1], ['method' => 'QRIS']);
+        [$a, $b] = [$sell(), $sell()];
+        $used = $this->ing('Susu segar')['qty'];
+        $this->assertLessThan($milk, $used);
+        $this->assertSame($a['total'] * 2, $bank());
+
+        $ask = fn ($o, $restock) => $refunds->request(['order_id' => $o['id'], 'reason' => 'salah', 'restock' => $restock], $this->dina)['id'];
+        [$ra, $rb] = [$ask($a, true), $ask($b, false)];
+        $this->assertSame([$a['total'] * 2, $used], [$bank(), $this->ing('Susu segar')['qty']]);
+
+        // Sudah dibuat: uang kembali, bahan tetap terpakai dan tetap menjadi biaya.
+        $refunds->approve($rb, $this->bos);
+        $this->assertSame([$a['total'], $used], [$bank(), $this->ing('Susu segar')['qty']]);
+        $this->balanced('2026-01-05');
+        // Belum dibuat: bahannya kembali.
+        $refunds->approve($ra, $this->bos);
+        $this->assertSame(0, $bank());
+        $this->assertEquals(($milk + $used) / 2, $this->ing('Susu segar')['qty']);
+        $this->balanced('2026-01-05');
+        $pl = $this->reports->report('2026-01-05', '2026-01-05')['profitLoss'];
+        $this->assertSame([0, $b['cogs']], [$pl['net'], $pl['cogs']]);
     }
 
     public function test_stok_minus_lalu_belanja_tetap_seimbang(): void

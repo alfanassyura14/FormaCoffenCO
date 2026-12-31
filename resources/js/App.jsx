@@ -14,11 +14,15 @@ import MasterMenu from './pages/MasterMenu.jsx';
 import Stok from './pages/Stok.jsx';
 import PurchaseOrder from './pages/PurchaseOrder.jsx';
 import Supplier from './pages/Supplier.jsx';
+import Refund from './pages/Refund.jsx';
+import Absen from './pages/Absen.jsx';
+import Jadwal from './pages/Jadwal.jsx';
+import Cuti from './pages/Cuti.jsx';
 import Laporan from './pages/Laporan.jsx';
 import Pengguna from './pages/Pengguna.jsx';
 import Setelan from './pages/Setelan.jsx';
 
-const PAGES = { kasir: Kasir, barista: Barista, dashboard: Dashboard, laporan: Laporan, stok: Stok, po: PurchaseOrder, menu: MasterMenu, supplier: Supplier, pengguna: Pengguna, setelan: Setelan };
+const PAGES = { kasir: Kasir, barista: Barista, dashboard: Dashboard, refund: Refund, laporan: Laporan, absen: Absen, jadwal: Jadwal, cuti: Cuti, stok: Stok, po: PurchaseOrder, menu: MasterMenu, supplier: Supplier, pengguna: Pengguna, setelan: Setelan };
 /** Halaman pertama setelah masuk: admin ke Dashboard, yang lain ke menu pertama miliknya. */
 const home = (user) => (user.role === 'admin' ? 'dashboard' : MENUS.find(([k]) => user.menus.includes(k))[0]);
 const route = () => location.hash.slice(2);
@@ -52,6 +56,8 @@ export default function App() {
   const [paying, setPaying] = useState(null);
   const [panel, setPanel] = useState(null);
   const [draft, setDraft] = useState(EMPTY);
+  const [refundOrder, setRefundOrder] = useState(null); // transaksi dari Reports yang akan di-refund
+  const [waiting, setWaiting] = useState({}); // menu => jumlah yang menunggu admin
   const timer = useRef();
 
   const toast = useCallback((text, bad) => { clearTimeout(timer.current); setNote({ text, bad }); timer.current = setTimeout(() => setNote(null), bad ? 6000 : 2800); }, []);
@@ -79,18 +85,30 @@ export default function App() {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); };
   }, [boot, left, leave, toast]);
 
+  // Admin diberi tahu saat ada pengajuan refund atau cuti baru, di halaman mana pun.
+  const isAdmin = boot?.user.role === 'admin', known = useRef({});
+  useEffect(() => { known.current = boot?.waiting ?? {}; setWaiting(known.current); }, [boot]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    const t = setInterval(async () => {
+      try { const now = await api('/waiting'); for (const [k, text] of [['refund', 'refund'], ['cuti', 'leave']]) if (now[k] > (known.current[k] ?? 0)) toast(`New ${text} request waiting for approval`); known.current = now; setWaiting(now); } catch { /* dicoba lagi berikutnya */ }
+    }, 15000);
+    return () => clearInterval(t);
+  }, [isAdmin, toast]);
+
   const ctx = useMemo(() => ({
-    ...boot, toast, refresh, go, draft, setDraft, clearDraft: () => setDraft(EMPTY),
+    ...boot, toast, refresh, go, draft, setDraft, refundOrder, setRefundOrder,
+    refund: (order) => { setRefundOrder(order); go('refund'); }, clearDraft: () => setDraft(EMPTY),
     can: (menu) => boot?.user.menus.includes(menu),
     openShift: () => setPanel('shift'),
     pay: (order, onPaid) => setPaying({ order, onPaid }),
-  }), [boot, toast, refresh, go, draft]);
+  }), [boot, toast, refresh, go, draft, refundOrder]);
 
   if (auth && !auth.user) return <Ctx.Provider value={ctx}><Login info={auth} onIn={signIn} /><Toast note={note} /></Ctx.Provider>;
   if (!auth || !boot) return <div className="loading">{down ? <><p>{down}</p><button className="btn main" onClick={enter}>Try again</button></> : <Skeleton />}</div>;
   const admin = boot.user.role === 'admin', nav = MENUS.filter(([k]) => boot.user.menus.includes(k)), groups = grouped(nav);
   const [cur, , curGroup] = nav.find(([k]) => k === page) || nav.find(([k]) => k === home(boot.user));
-  const Page = PAGES[cur];
+  const Page = PAGES[cur], count = (items) => { const n = items.reduce((a, [k]) => a + (waiting[k] ?? 0), 0); return n > 0 && <b className="count" aria-label={`${n} pending requests`}>{n}</b>; };
   // Di sidebar ramping hanya satu kelompok yang terbuka, supaya tombolnya tetap besar.
   const shutIn = (g) => !side.phone && groups.length > 1 && (side.slim ? g !== (peek ?? curGroup) : folded.includes(g));
   return (
@@ -101,18 +119,18 @@ export default function App() {
           <div className="brand"><img src="/source/logo-dark.png" alt={boot.settings.name} width="700" height="288" />{boot.demo && <small>Demo data</small>}</div>
           {groups.map(([g, items]) => { const shut = shutIn(g); return (
             <Fragment key={g}>
-              {!side.phone && groups.length > 1 && <button type="button" className="group" aria-expanded={!shut} data-on={(shut && items.some(([k]) => k === cur)) || undefined} onClick={() => (side.slim ? setPeek(g) : fold(g))}>{g}<Icon name="bawah" size={16} /></button>}
-              {!shut && items.map((n) => { const [k, t] = n; return <a key={k} href={'#/' + k} className={nav.indexOf(n) > 2 ? 'more' : undefined} aria-current={k === cur ? 'page' : undefined}><Icon name={k} /><span>{t}</span></a>; })}
+              {!side.phone && groups.length > 1 && <button type="button" className="group" aria-expanded={!shut} data-on={(shut && items.some(([k]) => k === cur)) || undefined} onClick={() => (side.slim ? setPeek(g) : fold(g))}>{g}{count(shut ? items : [])}<Icon name="bawah" size={16} /></button>}
+              {!shut && items.map((n) => { const [k, t] = n; return <a key={k} href={'#/' + k} className={nav.indexOf(n) > 2 ? 'more' : undefined} aria-current={k === cur ? 'page' : undefined}><Icon name={k} /><span>{t}</span>{count([n])}</a>; })}
             </Fragment>); })}
           <div className="nav-end">
             <button type="button" className="me" onClick={() => setPanel('akun')}><i aria-hidden="true">{boot.user.name[0]}</i><span>{boot.user.name}<small>{admin ? 'Admin' : 'Cashier'}</small></span></button>
-            {nav.length > 3 && <button type="button" className="burger" aria-expanded={panel === 'lain'} data-on={nav.findIndex(([k]) => k === cur) > 2 || undefined} onClick={() => setPanel('lain')}><Icon name="lain" /><span>More</span></button>}
+            {nav.length > 3 && <button type="button" className="burger" aria-expanded={panel === 'lain'} data-on={nav.findIndex(([k]) => k === cur) > 2 || undefined} onClick={() => setPanel('lain')}><Icon name="lain" /><span>More</span>{count(nav.slice(3))}</button>}
           </div>
         </nav>
         <Page />
       </div>
       {panel === 'lain' && <Modal title="More" onClose={() => setPanel(null)}><div className="sheet-nav">
-        {grouped(nav.slice(3)).map(([g, items]) => <Fragment key={g}><h3>{g}</h3>{items.map(([k, t]) => <a key={k} href={'#/' + k} aria-current={k === cur ? 'page' : undefined} onClick={() => setPanel(null)}><Icon name={k} />{t}</a>)}</Fragment>)}</div></Modal>}
+        {grouped(nav.slice(3)).map(([g, items]) => <Fragment key={g}><h3>{g}</h3>{items.map((n) => { const [k, t] = n; return <a key={k} href={'#/' + k} aria-current={k === cur ? 'page' : undefined} onClick={() => setPanel(null)}><Icon name={k} />{t}{count([n])}</a>; })}</Fragment>)}</div></Modal>}
       {paying && <PayModal {...paying} onClose={() => setPaying(null)} />}
       {panel === 'shift' && <ShiftModal onClose={() => setPanel(null)} />}
       {panel === 'akun' && <Account onClose={() => setPanel(null)} onOut={() => { ctx.clearDraft(); leave(); }} />}
