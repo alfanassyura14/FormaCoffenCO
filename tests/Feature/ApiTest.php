@@ -1,0 +1,162 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class ApiTest extends TestCase
+{
+    /** Tiap panggilan memakai cookie sesi sendiri, seperti browser yang berbeda. */
+    private function send(?string $session, string $method, string $path, array $body = [], ?string $raw = null): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+        $cookies = $session ? $this->withCookie(config('session.cookie'), $session)->prepareCookiesForRequest() : [];
+        $server = $this->transformHeadersToServerVars(['Accept' => 'application/json', 'Content-Type' => $raw === null ? 'application/json' : 'image/png']);
+
+        return $this->call($method, '/api'.$path, [], $cookies, [], $server, $raw ?? json_encode($body));
+    }
+
+    private function sessionOf(TestResponse $r): string
+    {
+        return $r->assertOk()->getCookie(config('session.cookie'))->getValue();
+    }
+
+    public function test_login_hak_akses_dan_foto_menu(): void
+    {
+        foreach (['/boot', '/queue', '/cash?from=2026-01-01&to=2026-01-02', '/users', '/menu/1/photo'] as $p) {
+            $this->send(null, 'GET', $p)->assertStatus(401);
+        }
+        $this->send(null, 'GET', '/auth')->assertJson(['setup' => true, 'user' => null, 'demo' => null]);
+
+        $boss = ['username' => 'Bos', 'name' => 'Pemilik', 'password' => 'rahasia-uji'];
+        $r = $this->send(null, 'POST', '/auth/setup', $boss);
+        $a = $this->sessionOf($r);
+        $cookie = $r->getCookie(config('session.cookie'));
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame('strict', $cookie->getSameSite());
+        $this->send(null, 'POST', '/auth/setup', [...$boss, 'username' => 'lain'])->assertStatus(409);
+        $dina = $this->send($a, 'POST', '/users', ['username' => 'dina', 'name' => 'Dina', 'role' => 'kasir', 'password' => 'kasir-uji-1'])->assertOk()->json('id');
+        $this->assertStringNotContainsString('password', $this->send($a, 'GET', '/users')->getContent());
+
+        $k = $this->sessionOf($this->send(null, 'POST', '/auth/login', ['username' => 'dina', 'password' => 'kasir-uji-1']));
+        $menu = $this->send($k, 'GET', '/boot')->assertOk()->json('menu.0');
+        $this->assertArrayNotHasKey('hpp', $menu);
+        $this->assertArrayNotHasKey('recipe', $menu);
+        $this->assertArrayHasKey('hpp', $this->send($a, 'GET', '/boot')->json('menu.0'));
+
+        $order = ['type' => 'takeaway', 'method' => 'QRIS', 'items' => [['menu_id' => 1, 'qty' => 1]]];
+        $this->send($k, 'POST', '/orders', $order)->assertStatus(409);
+        $opened = $this->send($k, 'POST', '/shift/open', ['opening' => 100000])->assertOk()->json('current');
+        $this->assertTrue($opened['mine']);
+        $this->assertArrayNotHasKey('expected', $opened);
+        $this->send($a, 'POST', '/orders', $order)->assertStatus(409);
+        $sale = $this->send($k, 'POST', '/orders', $order)->assertOk()->assertJson(['cashier' => 'Dina'])->json('id');
+        foreach ([['GET', '/dashboard'], ['GET', '/suppliers'], ['GET', '/purchases'], ['POST', '/purchases'], ['GET', '/users'], ['GET', '/sales?from=2026-01-01&to=2026-01-02'], ['POST', "/orders/$sale/void"], ['PATCH', '/menu/1'], ['PUT', '/settings'], ['GET', '/shifts?from=2026-01-01&to=2026-01-02'], ['POST', '/groups'], ['DELETE', '/groups/1']] as [$m, $p]) {
+            $this->send($k, $m, $p, ['x' => 1])->assertStatus(403);
+        }
+
+        $this->send($a, 'PUT', '/menu/1/photo', raw: '<svg onload=x>')->assertStatus(400);
+        $this->send($a, 'PUT', '/menu/1/photo', raw: str_repeat('x', 3 * 1024 * 1024 + 1))->assertStatus(413);
+        $png = "\x89PNG\r\n\x1a\n".random_bytes(100_000);
+        $this->send($a, 'PUT', '/menu/1/photo', raw: $png)->assertOk();
+        $photo = $this->send($k, 'GET', '/menu/1/photo')->assertHeader('Content-Type', 'image/png');
+        $this->assertSame($png, $photo->getContent());
+
+        $bos = collect($this->send($a, 'GET', '/users')->json())->firstWhere('username', 'bos')['id'];
+        $this->send($a, 'PUT', "/users/$bos", ['username' => 'bos', 'name' => 'x', 'role' => 'kasir'])->assertStatus(400);
+        $wifi = ['wifi_name' => 'Forma', 'wifi_password' => 'Kopi 1972'];
+        $this->send($a, 'PUT', '/settings', ['name' => 'Forma', 'tax_rate' => 10, ...$wifi])->assertOk();
+        $this->send($k, 'GET', '/boot')->assertJson(['settings' => $wifi]);
+        $this->send($a, 'GET', '/tidak-ada')->assertStatus(404)->assertJson(['error' => 'Address not found']);
+
+        $k2 = $this->sessionOf($this->send(null, 'POST', '/auth/login', ['username' => 'dina', 'password' => 'kasir-uji-1']));
+        $this->send($k, 'POST', '/auth/logout')->assertOk();
+        $this->send($k, 'GET', '/boot')->assertStatus(401);
+        // Menonaktifkan akun langsung mengeluarkan semua perangkatnya.
+        $this->send($k2, 'GET', '/boot')->assertOk();
+        $this->send($a, 'PUT', "/users/$dina", ['username' => 'dina', 'name' => 'Dina', 'role' => 'kasir', 'active' => false])->assertOk();
+        $this->send($k2, 'GET', '/boot')->assertStatus(401);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->send(null, 'POST', '/auth/login', ['username' => 'bos', 'password' => 'salah'])->assertStatus(401);
+        }
+        $this->send(null, 'POST', '/auth/login', ['username' => 'bos', 'password' => 'rahasia-uji'])->assertStatus(429);
+    }
+
+    public function test_akses_menu_per_akun(): void
+    {
+        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']));
+        $sari = ['username' => 'sari', 'name' => 'Sari', 'role' => 'kasir', 'password' => 'kasir-uji-1'];
+        $this->send($a, 'POST', '/users', [...$sari, 'menus' => []])->assertStatus(400);
+        $this->send($a, 'POST', '/users', [...$sari, 'menus' => ['pengguna']])->assertStatus(400);
+        $id = $this->send($a, 'POST', '/users', $sari)->assertOk()->json('id');
+        $k = $this->sessionOf($r = $this->send(null, 'POST', '/auth/login', $sari));
+        $this->assertSame(['kasir', 'barista'], $r->json('user.menus'));
+
+        // menu => alamat yang dibukanya; tiap menu hanya membuka miliknya sendiri.
+        $open = [
+            'barista' => ['/queue'], 'dashboard' => ['/dashboard'], 'laporan' => ['/cash?from=2026-01-01&to=2026-01-02', '/sales?from=2026-01-01&to=2026-01-02', '/shifts?from=2026-01-01&to=2026-01-02'],
+            'stok' => ['/ingredients', '/moves'], 'po' => ['/purchases', '/ingredients', '/suppliers'], 'menu' => ['/ingredients'], 'supplier' => ['/suppliers'],
+        ];
+        $paths = array_unique(array_merge(...array_values($open)));
+        foreach ($open as $menu => $allowed) {
+            $this->send($a, 'PUT', "/users/$id", [...$sari, 'password' => '', 'menus' => [$menu]])->assertOk();
+            foreach ($paths as $p) {
+                $this->assertSame(in_array($p, $allowed, true) ? 200 : 403, $this->send($k, 'GET', $p)->getStatusCode(), "$menu $p");
+            }
+            $this->send($k, 'GET', '/users')->assertStatus(403);
+            $this->send($k, 'PUT', "/users/$id", [...$sari, 'role' => 'admin'])->assertStatus(403);
+            $this->send($k, 'POST', '/shift/open', ['opening' => 0])->assertStatus(403);
+            $this->send($k, 'PUT', '/settings', ['name' => 'x', 'tax_rate' => 1])->assertStatus(403);
+            $boot = $this->send($k, 'GET', '/boot')->assertOk();
+            $this->assertSame([$menu], $boot->json('user.menus'));
+            $this->assertSame($menu === 'menu', array_key_exists('hpp', $boot->json('menu.0')));
+            $this->assertSame($menu === 'laporan', $boot->json('cashCategories') !== null);
+        }
+        // Mengubah data lain tanpa mengirim menus tidak mereset aksesnya.
+        $this->send($a, 'PUT', "/users/$id", [...$sari, 'name' => 'Sari W', 'password' => ''])->assertOk();
+        $this->assertSame(['supplier'], collect($this->send($a, 'GET', '/users')->json())->firstWhere('id', $id)['menus']);
+        $this->send($a, 'PUT', "/users/$id", [...$sari, 'password' => '', 'role' => 'admin'])->assertOk();
+        $this->send($k, 'GET', '/users')->assertOk();
+    }
+
+    public function test_menghapus_pengguna(): void
+    {
+        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']));
+        $dina = ['username' => 'dina', 'name' => 'Dina', 'role' => 'kasir', 'password' => 'kasir-uji-1'];
+        $id = $this->send($a, 'POST', '/users', $dina)->assertOk()->json('id');
+        $k = $this->sessionOf($this->send(null, 'POST', '/auth/login', $dina));
+        $bos = collect($this->send($a, 'GET', '/users')->json())->firstWhere('username', 'bos')['id'];
+        $this->send($k, 'DELETE', "/users/$bos")->assertStatus(403);
+        $this->send($a, 'DELETE', "/users/$bos")->assertStatus(409);
+
+        $this->send($k, 'POST', '/shift/open', ['opening' => 0])->assertOk();
+        $this->send($a, 'DELETE', "/users/$id")->assertStatus(409);
+        $this->send($k, 'POST', '/shift/close', ['counted' => 0])->assertOk();
+        $this->send($a, 'DELETE', "/users/$id")->assertOk();
+
+        $this->send($k, 'GET', '/boot')->assertStatus(401);
+        $this->send(null, 'POST', '/auth/login', $dina)->assertStatus(401);
+        $this->assertSame(['bos'], array_column($this->send($a, 'GET', '/users')->json(), 'username'));
+        $this->send($a, 'PUT', "/users/$id", $dina)->assertStatus(404);
+        $this->send($a, 'DELETE', "/users/$id")->assertStatus(404);
+        // Riwayat shift tetap ada, dan username bisa dipakai lagi.
+        $today = now()->format('Y-m-d');
+        $this->assertSame('Dina', $this->send($a, 'GET', "/shifts?from=$today&to=$today")->json('0.cashier'));
+        $this->assertNotSame($id, $this->send($a, 'POST', '/users', $dina)->assertOk()->json('id'));
+    }
+
+    public function test_ganti_password_mengeluarkan_perangkat_lain(): void
+    {
+        $user = ['username' => 'bos', 'name' => 'Bos', 'password' => ' spasi depan '];
+        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', $user));
+        $b = $this->sessionOf($this->send(null, 'POST', '/auth/login', $user));
+        $this->send($a, 'POST', '/auth/password', ['old' => 'spasi depan', 'password' => 'password-baru'])->assertStatus(400);
+        $this->send($a, 'POST', '/auth/password', ['old' => ' spasi depan ', 'password' => 'password-baru'])->assertOk();
+        $this->send($a, 'GET', '/boot')->assertOk();
+        $this->send($b, 'GET', '/boot')->assertStatus(401);
+    }
+}

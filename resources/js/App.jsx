@@ -1,0 +1,117 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, Ctx } from './lib.js';
+import { MENUS, grouped } from './nav.js';
+import { Icon, Modal, Skeleton } from './ui.jsx';
+import { Account } from './Account.jsx';
+import Login from './pages/Login.jsx';
+import PayModal from './PayModal.jsx';
+import { ShiftModal } from './Shift.jsx';
+import Kasir from './pages/Kasir.jsx';
+import Barista from './pages/Barista.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import MasterMenu from './pages/MasterMenu.jsx';
+import Stok from './pages/Stok.jsx';
+import PurchaseOrder from './pages/PurchaseOrder.jsx';
+import Supplier from './pages/Supplier.jsx';
+import Laporan from './pages/Laporan.jsx';
+import Pengguna from './pages/Pengguna.jsx';
+import Setelan from './pages/Setelan.jsx';
+
+const PAGES = { kasir: Kasir, barista: Barista, dashboard: Dashboard, laporan: Laporan, stok: Stok, po: PurchaseOrder, menu: MasterMenu, supplier: Supplier, pengguna: Pengguna, setelan: Setelan };
+/** Halaman pertama setelah masuk: admin ke Dashboard, yang lain ke menu pertama miliknya. */
+const home = (user) => (user.role === 'admin' ? 'dashboard' : MENUS.find(([k]) => user.menus.includes(k))[0]);
+const route = () => location.hash.slice(2);
+
+/** Sidebar: ramping di layar sempit, dan bisa ditutup total. Pilihan buka/tutup diingat. Di HP menjadi menu bawah yang selalu tampil. */
+const useMedia = (q) => { const [on, set] = useState(() => matchMedia(q).matches); useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [q]); return on; };
+function useSidebar() {
+  const phone = useMedia('(max-width: 900px)'), slim = useMedia('(max-width: 1360px), (max-height: 719px)');
+  const [saved, setSaved] = useState(() => localStorage.getItem('sidebar'));
+  const closed = !phone && saved === 'tutup';
+  return { phone, slim, closed, toggle: () => { const v = closed ? 'buka' : 'tutup'; localStorage.setItem('sidebar', v); setSaved(v); } };
+}
+
+/** Kelompok sidebar yang dilipat. Pilihannya diingat. */
+function useFolded() {
+  const [list, setList] = useState(() => { try { return JSON.parse(localStorage.getItem('sidebar-lipat')) || []; } catch { return []; } });
+  return [list, (g) => { const next = list.includes(g) ? list.filter((x) => x !== g) : [...list, g]; localStorage.setItem('sidebar-lipat', JSON.stringify(next)); setList(next); }];
+}
+
+const EMPTY = { type: 'takeaway', items: [], customer: '' };
+
+export default function App() {
+  const [page, setPage] = useState(route);
+  const side = useSidebar();
+  const [folded, fold] = useFolded();
+  const [peek, setPeek] = useState(null); // sidebar ramping (tablet): kelompok yang dibuka sebelum pindah halaman
+  const [auth, setAuth] = useState(null);
+  const [boot, setBoot] = useState(null);
+  const [down, setDown] = useState('');
+  const [note, setNote] = useState(null);
+  const [paying, setPaying] = useState(null);
+  const [panel, setPanel] = useState(null);
+  const [draft, setDraft] = useState(EMPTY);
+  const timer = useRef();
+
+  const toast = useCallback((text, bad) => { clearTimeout(timer.current); setNote({ text, bad }); timer.current = setTimeout(() => setNote(null), bad ? 6000 : 2800); }, []);
+  const refresh = useCallback(async () => { try { setBoot(await api('/boot')); setDown(''); } catch (e) { setDown(e.message); } }, []);
+  const enter = useCallback(async () => {
+    try { const a = await api('/auth'); if (a.user) await refresh(); setAuth(a); setDown(''); } catch (e) { setDown(e.message); }
+  }, [refresh]);
+  // Setiap kali masuk, mulai dari halaman utama sesuai perannya.
+  const signIn = useCallback((user) => { location.hash = '/' + home(user); setPage(home(user)); return enter(); }, [enter]);
+  // Sesi habis: kembali ke halaman masuk, draf pesanan tetap ada.
+  const leave = useCallback(() => { setBoot(null); setPaying(null); setPanel(null); enter(); }, [enter]);
+  const go = useCallback((p) => { location.hash = '/' + p; }, []);
+  const inside = !!auth?.user;
+  useEffect(() => { enter(); addEventListener('pos-keluar', leave); return () => removeEventListener('pos-keluar', leave); }, [enter, leave]);
+  useEffect(() => { const f = () => { setPage(route()); setPeek(null); if (inside) refresh(); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [inside, refresh]);
+
+  const ctx = useMemo(() => ({
+    ...boot, toast, refresh, go, draft, setDraft, clearDraft: () => setDraft(EMPTY),
+    can: (menu) => boot?.user.menus.includes(menu),
+    openShift: () => setPanel('shift'),
+    pay: (order, onPaid) => setPaying({ order, onPaid }),
+  }), [boot, toast, refresh, go, draft]);
+
+  if (auth && !auth.user) return <Ctx.Provider value={ctx}><Login info={auth} onIn={signIn} /><Toast note={note} /></Ctx.Provider>;
+  if (!auth || !boot) return <div className="loading">{down ? <><p>{down}</p><button className="btn main" onClick={enter}>Try again</button></> : <Skeleton />}</div>;
+  const admin = boot.user.role === 'admin', nav = MENUS.filter(([k]) => boot.user.menus.includes(k)), groups = grouped(nav);
+  const [cur, , curGroup] = nav.find(([k]) => k === page) || nav.find(([k]) => k === home(boot.user));
+  const Page = PAGES[cur];
+  // Di sidebar ramping hanya satu kelompok yang terbuka, supaya tombolnya tetap besar.
+  const shutIn = (g) => !side.phone && groups.length > 1 && (side.slim ? g !== (peek ?? curGroup) : folded.includes(g));
+  return (
+    <Ctx.Provider value={ctx}>
+      <div className={'app' + (side.slim ? ' slim' : '') + (side.closed ? ' closed' : '')}>
+        {!side.phone && <button type="button" className="side-btn" aria-expanded={!side.closed} aria-label={side.closed ? 'Open sidebar' : 'Close sidebar'} title={side.closed ? 'Open sidebar' : 'Close sidebar'} onClick={side.toggle}><Icon name={side.closed ? 'lebar' : 'ciut'} /></button>}
+        <nav aria-label="Main menu">
+          <div className="brand"><img src="/source/logo-dark.png" alt={boot.settings.name} width="700" height="288" />{boot.demo && <small>Demo data</small>}</div>
+          {groups.map(([g, items]) => { const shut = shutIn(g); return (
+            <Fragment key={g}>
+              {!side.phone && groups.length > 1 && <button type="button" className="group" aria-expanded={!shut} data-on={(shut && items.some(([k]) => k === cur)) || undefined} onClick={() => (side.slim ? setPeek(g) : fold(g))}>{g}<Icon name="bawah" size={16} /></button>}
+              {!shut && items.map((n) => { const [k, t] = n; return <a key={k} href={'#/' + k} className={nav.indexOf(n) > 2 ? 'more' : undefined} aria-current={k === cur ? 'page' : undefined}><Icon name={k} /><span>{t}</span></a>; })}
+            </Fragment>); })}
+          <div className="nav-end">
+            <button type="button" className="me" onClick={() => setPanel('akun')}><i aria-hidden="true">{boot.user.name[0]}</i><span>{boot.user.name}<small>{admin ? 'Admin' : 'Cashier'}</small></span></button>
+            {nav.length > 3 && <button type="button" className="burger" aria-expanded={panel === 'lain'} data-on={nav.findIndex(([k]) => k === cur) > 2 || undefined} onClick={() => setPanel('lain')}><Icon name="lain" /><span>More</span></button>}
+          </div>
+        </nav>
+        <Page />
+      </div>
+      {panel === 'lain' && <Modal title="More" onClose={() => setPanel(null)}><div className="sheet-nav">
+        {grouped(nav.slice(3)).map(([g, items]) => <Fragment key={g}><h3>{g}</h3>{items.map(([k, t]) => <a key={k} href={'#/' + k} aria-current={k === cur ? 'page' : undefined} onClick={() => setPanel(null)}><Icon name={k} />{t}</a>)}</Fragment>)}</div></Modal>}
+      {paying && <PayModal {...paying} onClose={() => setPaying(null)} />}
+      {panel === 'shift' && <ShiftModal onClose={() => setPanel(null)} />}
+      {panel === 'akun' && <Account onClose={() => setPanel(null)} onOut={() => { ctx.clearDraft(); leave(); }} />}
+      <Toast note={note} />
+    </Ctx.Provider>
+  );
+}
+
+/** Popover supaya tetap tampil di atas dialog modal. */
+function Toast({ note }) {
+  const ref = useRef();
+  useEffect(() => { const el = ref.current; if (el.matches(':popover-open')) el.hidePopover(); if (note) el.showPopover(); }, [note]);
+  return <div ref={ref} popover="manual" role="status" className={'toast' + (note?.bad ? ' bad' : '')}>{note?.text}</div>;
+}
