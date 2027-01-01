@@ -104,13 +104,21 @@ Tombol Download CSV di Reports mengunduh isi tab yang sedang dibuka (Cash book, 
 - Wajah dikenali di perangkat dengan face-api (MIT, model di `public/face`). Yang dikirim ke server hanya ciri wajah, satu foto kecil, dan lokasi. Foto dihapus setelah 90 hari, dan ciri wajah ikut terhapus bersama akunnya.
 - Server mencocokkan wajah (batas 0,5), jarak ke kafe, dan ketelitian GPS (paling meleset 150 m).
 - Jadwal hanya bisa diubah admin: atur jam tiap shift lewat Schedule > Shift hours, pilih shift atau Libur, lalu ketuk harinya. Jam yang diubah berlaku untuk jadwal hari ini dan seterusnya. Cuti yang disetujui tampil sebagai Leave di jadwal.
+- Pengajuan cuti bisa dilampiri sampai 3 foto atau PDF, total 5 MB (foto dikecilkan dulu di perangkat). Lampiran tersimpan di database dan hanya bisa dibuka pengaju dan admin. Batas `post_max_size` PHP di hosting minimal 8 MB.
 
 ## Refund
 
 - Kasir mengajukan dari menu Refunds: cari nomor struk, isi alasan, dan pilih apakah pesanannya sudah dibuat. Refund selalu untuk satu transaksi penuh.
+- Daftarnya menampilkan pengajuan sesuai tanggal yang dipilih (bawaannya hari ini), dan yang masih Pending selalu ikut. Download CSV mengikuti status dan pencarian yang dipilih, dan hanya berisi yang diajukan di tanggal itu.
 - Kas, stok, dan laporan baru berubah setelah admin menekan Approve. Refund yang diajukan admin langsung disetujui.
 - Bahan pesanan yang sudah dibuat tidak dikembalikan ke stok dan tetap dihitung sebagai biaya.
 - Uangnya dikembalikan sendiri ke tamu; aplikasi hanya mencatat.
+
+## Import menu dan bahan
+
+- Tombol Import ada di halaman Menu dan Stock. Unduh template-nya, isi, simpan sebagai CSV, lalu unggah. Isinya diperiksa dan ditampilkan dulu sebelum disimpan.
+- Import bahan dulu, baru menu, karena resep mencari bahan berdasarkan namanya. Kategori yang belum ada dibuat otomatis.
+- Hanya menambah: nama yang sudah ada dilewati. Kalau ada satu baris yang salah, tidak ada yang disimpan.
 
 ## Gambar menu
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\LeaveService;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class LeaveController extends Controller
 {
@@ -17,6 +18,16 @@ class LeaveController extends Controller
     public function show(Request $r, int $id)
     {
         return $this->ok($this->leaves->show($id, $r->user()));
+    }
+
+    public function file(Request $r, int $id, int $file)
+    {
+        $f = $this->leaves->file($id, $file, $r->user());
+
+        return response($f['data'], 200, [
+            'Content-Type' => $f['type'], 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store',
+            'Content-Disposition' => HeaderUtils::makeDisposition('inline', $f['name'], preg_replace('/[^A-Za-z0-9._ -]/', '_', $f['name'])),
+        ]);
     }
 
     public function store(Request $r)

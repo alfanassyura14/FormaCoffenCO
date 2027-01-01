@@ -13,12 +13,17 @@ class RefundService extends Service
 
     public function __construct(private OrderService $orders) {}
 
-    /** Admin melihat semua, yang lain hanya pengajuannya sendiri. Yang menunggu selalu di atas. */
-    public function list(User $user): array
+    /**
+     * Yang diajukan di rentang tanggal ini (bawaannya hari ini). Yang menunggu selalu ikut dan paling atas, kapan pun diajukan.
+     * Admin melihat semua, yang lain hanya pengajuannya sendiri.
+     */
+    public function list(User $user, mixed $from = null, mixed $to = null): array
     {
-        $order = " ORDER BY r.status='menunggu' DESC, r.id DESC LIMIT 200";
+        $span = $this->span(Input::date($from ?? $this->today()), Input::date($to ?? $this->today()));
+        $sql = self::SELECT." WHERE (r.status='menunggu' OR r.requested_at BETWEEN ? AND ?)";
+        $order = " ORDER BY r.status='menunggu' DESC, r.id DESC";
 
-        return array_map(self::row(...), $user->isAdmin() ? $this->all(self::SELECT.$order) : $this->all(self::SELECT.' WHERE r.user_id=?'.$order, $user->id));
+        return array_map(self::row(...), $user->isAdmin() ? $this->all($sql.$order, ...$span) : $this->all($sql.' AND r.user_id=?'.$order, ...[...$span, $user->id]));
     }
 
     public function show(int $id, User $user): array

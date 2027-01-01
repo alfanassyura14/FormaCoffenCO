@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\UserService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -200,6 +201,60 @@ class ApiTest extends TestCase
         // Admin yang mengajukan langsung selesai.
         $this->send($a, 'POST', '/refunds', ['order_id' => $y['id'], 'reason' => 'komplain', 'restock' => false])->assertOk()->assertJson(['status' => 'disetujui', 'decided_by' => 'Bos']);
         $this->send($a, 'GET', '/waiting')->assertJson(['refund' => 0]);
+
+        // Daftar mengikuti tanggal pengajuan; yang menunggu selalu ikut, dan karyawan hanya melihat miliknya.
+        $z = $sell();
+        $this->send($d, 'POST', '/refunds', ['order_id' => $z['id'], 'reason' => 'tumpah', 'restock' => false])->assertOk();
+        $today = now()->format('Y-m-d');
+        $count = fn ($who, string $q = '') => count($this->send($who, 'GET', "/refunds$q")->assertOk()->json());
+        $this->assertSame([4, 3, 4, 1, 1, 0], [$count($a), $count($d), $count($a, "?from=$today&to=$today"), $count($a, '?from=2020-01-01&to=2020-01-02'), $count($d, '?from=2020-01-01&to=2020-01-02'), $count($s)]);
+        $this->send($a, 'GET', '/refunds?from=x&to=2020-01-02')->assertStatus(400);
+    }
+
+    public function test_import_bahan_dan_menu(): void
+    {
+        $a = $this->admin(['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']);
+        $post = fn (string $path, string $csv) => $this->send($a, 'POST', $path, raw: $csv);
+        $n = fn () => [DB::table('ingredients')->where('deleted', 0)->count(), DB::table('menu_items')->where('deleted', 0)->count(), DB::table('categories')->count()];
+        [$i, $m, $c] = $n();
+
+        // Titik koma, koma desimal, dan huruf Windows-1252 dari Excel; kolom boleh bertukar urutan.
+        $csv = mb_convert_encoding("Unit;Ingredient name;Minimum stock;Opening stock;Cost per unit\r\ng;Uji Crème;0,5;2000;12,5\r\n;;;;\r\nml;CONTOH Susu;1;1;1\r\npcs;Uji Gelas;;;\r\n", 'Windows-1252', 'UTF-8');
+        $post('/ingredients/import', $csv)->assertOk()->assertJson(['added' => 2, 'skipped' => 1, 'errors' => 0, 'saved' => false, 'rows' => [['line' => 2, 'status' => 'new'], ['line' => 4, 'message' => 'Example row']]]);
+        $this->assertSame([$i, $m, $c], $n());
+        $post('/ingredients/import?save=1', $csv)->assertOk()->assertJson(['added' => 2, 'saved' => true]);
+        $x = (array) DB::table('ingredients')->where('name', 'Uji Crème')->first();
+        $this->assertEquals([2000, 0.5, 12.5, 25000], [$x['qty'], $x['min_qty'], $x['cost'], $x['value']]);
+        $post('/ingredients/import?save=1', $csv)->assertOk()->assertJson(['added' => 0, 'skipped' => 3]);
+        $this->assertSame([$i + 2, $m, $c], $n());
+
+        $head = "\u{FEFF}Item name,Category,Selling price,Made at,Recipe,Variants\n";
+        $ok = "Uji Latte,Kategori Uji,Rp 18.000,bar,uji  crème: 18 g | Uji Gelas: 1,\n\"Uji Roti, besar\",kategori uji,15000,Kitchen,,\n";
+        $post('/menu/import', $head.$ok)->assertOk()->assertJson(['added' => 2, 'rows' => [['value' => ['price' => 18000, 'new_category' => true]], ['name' => 'Uji Roti, besar']]]);
+        $bad = ['Uji A,,1000,Bar,,' => 'Category', 'Uji A,K,,Bar,,' => 'price is required', 'Uji A,K,18,Bar,,' => 'too low', 'Uji A,K,x,Bar,,' => 'price is not valid', 'Uji A,K,1000,Atap,,' => 'Made at',
+            'Uji A,K,1000,Bar,Tidak Ada: 1,' => 'not in the list', 'Uji A,K,1000,Bar,Uji Gelas,' => 'Name: amount', 'Uji A,K,1000,Bar,Uji Gelas: 2 ml,' => 'measured in pcs', 'Uji A,K,1000,Bar,Uji Gelas: 1.500,' => 'unclear',
+            'Uji A,K,1000,Bar,Uji Gelas: 0,' => 'not valid', 'Uji A,K,1000,Bar,Uji Gelas: 1 | uji gelas: 2,' => 'twice', 'Uji A,K,1000,Bar,,Tidak Ada' => 'Variant', 'uji latte,K,1000,Bar,,' => 'Same name as row 2', ',K,1000,Bar,,' => 'name is required'];
+        foreach ($bad as $row => $why) {
+            $r = $post('/menu/import', $head.$ok.$row)->assertOk()->assertJson(['added' => 2, 'errors' => 1]);
+            $this->assertStringContainsString($why, $r->json('rows.2.message'));
+        }
+        // Satu baris salah: tidak ada yang tersimpan.
+        $post('/menu/import?save=1', $head.$ok.'Uji A,K,x,Bar,,')->assertStatus(409);
+        $this->assertSame([$i + 2, $m, $c], $n());
+        $post('/menu/import?save=1', $head.$ok)->assertOk();
+        $this->assertSame([$i + 2, $m + 2, $c + 1], $n());
+        $latte = collect($this->send($a, 'GET', '/boot')->json('menu'))->firstWhere('name', 'Uji Latte');
+        $this->assertSame([18000, 'bar', 2, 1], [$latte['price'], $latte['station'], count($latte['recipe']), $latte['active']]);
+
+        foreach (['' => 'no rows', $head => 'no rows', "Nama,Harga\na,1" => 'does not match', "PK\x03\x04abc" => 'Excel file', $head.str_repeat("Uji,K,1000,Bar,,\n", 501) => 'at most 500'] as $file => $why) {
+            $this->assertStringContainsString($why, $post('/menu/import', $file)->assertStatus(400)->json('error'));
+        }
+        $u = ['username' => 'dina', 'name' => 'Dina', 'password' => 'kasir-uji-1', 'role' => 'kasir', 'menus' => ['kasir']];
+        $this->send($a, 'POST', '/users', $u)->assertOk();
+        $k = $this->sessionOf($this->send(null, 'POST', '/auth/login', $u));
+        foreach (['/menu/import', '/ingredients/import'] as $p) {
+            $this->send($k, 'POST', $p, raw: $head)->assertStatus(403);
+        }
     }
 
     public function test_akun_keluar_sendiri_setelah_24_jam(): void

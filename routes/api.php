@@ -6,6 +6,7 @@ use App\Http\Controllers\BootController;
 use App\Http\Controllers\CashController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ImportController;
 use App\Http\Controllers\LeaveController;
 use App\Http\Controllers\MenuController;
 use App\Http\Controllers\OptionGroupController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
 Route::pattern('id', '[0-9]{1,18}');
+Route::pattern('file', '[0-9]{1,18}');
 
 Route::get('/auth', [AuthController::class, 'show']);
 Route::post('/auth/login', [AuthController::class, 'login']);
@@ -69,9 +71,11 @@ Route::middleware('masuk')->group(function () {
         Route::get('/leaves', [LeaveController::class, 'index']);
         Route::post('/leaves', [LeaveController::class, 'store']);
         Route::get('/leaves/{id}', [LeaveController::class, 'show']);
+        Route::get('/leaves/{id}/files/{file}', [LeaveController::class, 'file']);
         Route::post('/leaves/{id}/cancel', [LeaveController::class, 'cancel']);
     });
     Route::middleware('boleh:stok')->group(function () {
+        Route::post('/ingredients/import', [ImportController::class, 'ingredients']);
         Route::post('/ingredients', [StockController::class, 'store']);
         Route::put('/ingredients/{id}', [StockController::class, 'update']);
         Route::delete('/ingredients/{id}', [StockController::class, 'destroy']);
@@ -102,6 +106,7 @@ Route::middleware('masuk')->group(function () {
         Route::get('/suppliers', [SupplierController::class, 'index']);
     });
     Route::middleware('boleh:menu')->group(function () {
+        Route::post('/menu/import', [ImportController::class, 'menu']);
         Route::post('/menu', [MenuController::class, 'store']);
         Route::put('/menu/{id}', [MenuController::class, 'update']);
         Route::patch('/menu/{id}', [MenuController::class, 'active']);

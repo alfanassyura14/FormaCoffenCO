@@ -223,6 +223,37 @@ class TeamTest extends TestCase
         $this->assertSame('disetujui', $ask('2026-02-01', '2026-02-01', [], $this->bos)['status']);
     }
 
+    public function test_lampiran_cuti(): void
+    {
+        $n = 0;
+        $ask = function (mixed $files) use (&$n) {
+            $day = now()->addDays(++$n)->format('Y-m-d');
+
+            return $this->cuti->request(['type' => 'sakit', 'date_from' => $day, 'date_to' => $day, 'reason' => 'demam', 'files' => $files], $this->dina);
+        };
+        $file = fn (string $data, string $name = 'x.pdf') => ['name' => $name, 'data' => 'data:x/y;base64,'.base64_encode($data)];
+        $jpg = "\xFF\xD8\xFFsurat";
+        foreach (['x', ['x'], [['name' => 'a.pdf', 'data' => '%%%']], [$file('')], [$file('<svg onload=x>', 'a.jpg')], array_fill(0, 4, $file($jpg)), array_fill(0, 2, $file('%PDF-'.str_repeat('x', 2_700_000)))] as $bad) {
+            $this->refuses('/./', fn () => $ask($bad));
+        }
+        $this->assertSame([0, 0], [DB::table('leaves')->count(), DB::table('leave_files')->count()]);
+
+        $l = $ask([$file($jpg, "../surat\n \"dokter\".html"), $file('%PDF-1.4 isi', 'Hasil lab é.pdf')]);
+        $this->assertSame([['..surat "dokter".jpg', 'image/jpeg', 8], ['Hasil lab é.pdf', 'application/pdf', 12]], array_map(fn ($f) => [$f['name'], $f['type'], $f['size']], $l['files']));
+        $this->assertSame([2], array_column($this->cuti->list($this->bos), 'files'));
+        $this->assertSame([], $ask([])['files']);
+
+        $url = "/api/leaves/{$l['id']}/files/";
+        foreach ([$this->dina, $this->bos] as $u) {
+            $r = $this->actingAs($u)->get($url.$l['files'][1]['id'])->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('X-Content-Type-Options', 'nosniff');
+            $this->assertSame('%PDF-1.4 isi', $r->getContent());
+            $this->actingAs($u)->get($url.$l['files'][0]['id'])->assertOk();
+        }
+        // Karyawan lain tidak bisa membukanya, dan id file harus milik pengajuan itu.
+        $this->actingAs($this->raka)->get($url.$l['files'][0]['id'])->assertNotFound();
+        $this->actingAs($this->bos)->get('/api/leaves/'.($l['id'] + 1).'/files/'.$l['files'][0]['id'])->assertNotFound();
+    }
+
     public function test_menghapus_akun_menghapus_data_wajah(): void
     {
         $this->absen->register($this->dina->id, ['faces' => [self::face(1), self::face(1)]], $this->bos);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, fdate, ftime, nf, rp, useAct, useApp, useData } from '../lib.js';
 import { Confirm, Field, Modal, Money, Search, Seg, Skeleton } from '../ui.jsx';
+import Impor from './Impor.jsx';
 
 const TYPES = { awal: 'Opening stock', beli: 'Purchase', pakai: 'Sold', batal: 'Voided sale', rusak: 'Waste', opname: 'Stock count' };
 const status = (i) => (i.qty <= 0 ? ['bad', 'Out of stock'] : i.qty <= i.min_qty ? ['warn', 'Low'] : ['ok', 'OK']);
@@ -18,11 +19,13 @@ export default function Stok() {
   const shown = (show === 'semua' ? ings : low).filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
   const c = ings.find((i) => i.id === sel);
   const done = async () => { await Promise.all([reload(), refresh()]); };
+  if (modal?.t === 'impor') return <Impor kind="bahan" onBack={() => setModal(null)} onDone={done} />;
   return (
     <>
       <main>
         <header className="top"><h1>Stock<em>{low.length ? `${low.length} to restock` : ''}</em></h1><div className="acts">
           <Search label="Search ingredients" value={q} onChange={setQ} />
+          <button type="button" className="btn small white" onClick={() => setModal({ t: 'impor' })}>Import</button>
           <button type="button" className="btn small main" onClick={() => setModal({ t: 'edit' })}>Add ingredient</button></div></header>
         <div className="between"><Seg label="Filter" value={show} onChange={setShow} options={[['semua', 'All ingredients'], ['low', 'To restock']]} /><span className="muted">Stock value <b>{rp(ings.reduce((a, i) => a + i.value, 0))}</b></span></div>
         <div className="scroll card flush"><table>

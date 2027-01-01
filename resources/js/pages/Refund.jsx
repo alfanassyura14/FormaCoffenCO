@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
-import { api, fdate, ftime, rp, tr, typeName, useAct, useApp, useData } from '../lib.js';
-import { Field, Search, Seg, Skeleton } from '../ui.jsx';
+import { api, downloadCsv, fdate, ftime, presets, rp, tr, typeName, useAct, useApp, useData } from '../lib.js';
+import { Field, Range, Search, Seg, Skeleton } from '../ui.jsx';
 
 const STATUS = { menunggu: ['over', 'Pending'], disetujui: ['good', 'Approved'], ditolak: ['fail', 'Rejected'] };
 const Tag = ({ s }) => <span className={'tag ' + STATUS[s][0]}>{STATUS[s][1]}</span>;
 const at = (s) => `${fdate(s)}, ${ftime(s)}`;
 
+const day = (s) => s?.slice(0, 10) ?? '', hour = (s) => s?.slice(11, 16) ?? '';
+/** Isi CSV: baris judul, lalu datanya. Angka ditulis polos supaya bisa dijumlahkan. */
+const csv = (rows) => [['Requested on', 'Time', 'Order', 'Paid on', 'Type', 'Customer', 'Cashier', 'Payment', 'Amount', 'Reason', 'Order already made', 'Requested by', 'Status', 'Decided on', 'Decided by', 'Rejection reason'],
+  ...rows.map((r) => [day(r.requested_at), hour(r.requested_at), r.code, day(r.paid_at), typeName(r), r.customer, r.cashier, tr(r.method), r.total, r.reason, r.restock ? 'No' : 'Yes', r.requested_by, STATUS[r.status][1], day(r.decided_at), r.decided_by, r.note])];
+
 export default function Refund() {
-  const { user, refundOrder, setRefundOrder } = useApp();
-  const [list, reload] = useData('/refunds', 10000);
+  const { user, refundOrder, setRefundOrder, toast } = useApp();
+  const [range, setRange] = useState(() => presets()[0].slice(1));
+  const [list, reload, stale] = useData(`/refunds?from=${range[0]}&to=${range[1]}`, 10000);
   const [show, setShow] = useState('semua');
   const [q, setQ] = useState('');
   const [order, setOrder] = useState(refundOrder); // transaksi yang dibawa dari Reports
@@ -21,16 +27,20 @@ export default function Refund() {
 
   const admin = user.role === 'admin', wait = list.filter((r) => r.status === 'menunggu').length;
   const shown = list.filter((r) => (show === 'semua' || r.status === show) && `${r.code} ${r.customer} ${r.requested_by} ${r.reason}`.toLowerCase().includes(q.trim().toLowerCase()));
+  // Yang menunggu dari tanggal lain tampil di layar, tetapi tidak ikut ke file periode ini.
+  const inRange = shown.filter((r) => day(r.requested_at) >= range[0] && day(r.requested_at) <= range[1]);
+  const download = () => { downloadCsv(`refunds_${range[0]}_${range[1]}.csv`, csv(inRange)); toast('CSV downloaded'); };
   return (
     <main>
       <header className="top"><h1>Refunds<em>{wait ? `${wait} pending` : ''}</em></h1><div className="acts">
         <Search label="Search order or reason" value={q} onChange={setQ} />
+        <button type="button" className="btn small white" disabled={stale || !inRange.length} onClick={download}>Download CSV</button>
         <button type="button" className="btn small main" onClick={() => setOpen('baru')}>New refund</button></div></header>
-      <Seg label="Status" value={show} onChange={setShow} options={[['semua', 'All'], ['menunggu', 'Pending'], ['disetujui', 'Approved'], ['ditolak', 'Rejected']]} />
+      <div className="between"><Seg label="Status" value={show} onChange={setShow} options={[['semua', 'All'], ['menunggu', 'Pending'], ['disetujui', 'Approved'], ['ditolak', 'Rejected']]} /><Range value={range} onChange={setRange} /></div>
       <div className="scroll card flush"><table>
         <thead><tr><th>Order</th><th className="hide-m">Reason</th><th className="hide-m">Requested by</th><th className="r">Amount</th><th>Status</th></tr></thead>
         <tbody>{shown.map((r) => <tr key={r.id} className="pick" onClick={() => setOpen(r.id)}><td><button type="button" className="cell">{r.code}</button><small>{r.customer || typeName(r)}</small></td><td className="clip hide-m">{r.reason}</td><td className="hide-m">{r.requested_by}<small>{at(r.requested_at)}</small></td><td className="r"><b>{rp(r.total)}</b></td><td><Tag s={r.status} /></td></tr>)}</tbody>
-      </table>{!shown.length && <p className="empty">{list.length ? 'No refunds in this list.' : admin ? 'No refund requests yet.' : 'You have no refund requests yet.'}</p>}</div>
+      </table>{!shown.length && <p className="empty">{list.length ? 'No refunds in this list.' : admin ? 'No refund requests in this period.' : 'You have no refund requests in this period.'}</p>}</div>
     </main>
   );
 }

@@ -11,7 +11,7 @@ class RefundController extends Controller
 
     public function index(Request $r)
     {
-        return $this->ok($this->refunds->list($r->user()));
+        return $this->ok($this->refunds->list($r->user(), $r->query('from'), $r->query('to')));
     }
 
     public function show(Request $r, int $id)

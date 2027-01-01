@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, nf, rp, useAct, useApp, useData } from '../lib.js';
 import { Confirm, Field, Icon, MenuImg, Modal, Money, Search, Seg } from '../ui.jsx';
+import Impor from './Impor.jsx';
 import { Variants } from './Varian.jsx';
 
 const pct = (m) => (m.price ? Math.round(((m.price - m.hpp) / m.price) * 100) : 0);
@@ -13,15 +14,17 @@ export default function MasterMenu() {
   const [sel, setSel] = useState(null);
   const [cats, setCats] = useState(false);
   const [vars, setVars] = useState(false);
+  const [impor, setImpor] = useState(false);
   const [busy, act] = useAct();
   const shown = menu.filter((m) => (!cat || m.category_id === cat) && m.name.toLowerCase().includes(q.trim().toLowerCase()));
   const cur = menu.find((m) => m.id === sel);
+  if (impor) return <Impor kind="menu" onBack={() => setImpor(false)} onDone={refresh} />;
   return (
     <>
       <main>
         <header className="top"><h1>Menu<em>{menu.length}</em></h1><div className="acts">
           <Search label="Search menu" value={q} onChange={setQ} />
-          <button type="button" className="btn small white" onClick={() => setVars(true)}>Variants</button><button type="button" className="btn small white" onClick={() => setCats(true)}>Categories</button><button type="button" className="btn small main" onClick={() => setSel('new')}>Add item</button></div></header>
+          <button type="button" className="btn small white" onClick={() => setVars(true)}>Variants</button><button type="button" className="btn small white" onClick={() => setCats(true)}>Categories</button><button type="button" className="btn small white" onClick={() => setImpor(true)}>Import</button><button type="button" className="btn small main" onClick={() => setSel('new')}>Add item</button></div></header>
         <div className="chips" role="group" aria-label="Category">{[{ id: 0, name: 'All' }, ...categories].map((c) => <button type="button" key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
         <div className="scroll"><div className="cards">
           {shown.map((m) => (

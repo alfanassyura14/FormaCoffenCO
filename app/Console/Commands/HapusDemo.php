@@ -41,6 +41,7 @@ class HapusDemo extends Command
                 if ($user && ! $user->isAdmin() && Hash::check($u['password'], $user->password)) {
                     DB::table('sessions')->where('user_id', $user->id)->delete();
                     DB::table('attendance_photos')->whereIn('attendance_id', DB::table('attendances')->where('user_id', $user->id)->select('id'))->delete();
+                    DB::table('leave_files')->whereIn('leave_id', DB::table('leaves')->where('user_id', $user->id)->select('id'))->delete();
                     foreach (['faces', 'attendances', 'schedules', 'leaves'] as $table) {
                         DB::table($table)->where('user_id', $user->id)->delete();
                     }
