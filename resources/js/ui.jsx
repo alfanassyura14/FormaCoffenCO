@@ -24,7 +24,6 @@ const PATHS = {
   Tunai: 'M3 7h18v10H3zM9.500 12a2.500 2.500 0 1 0 5 0 2.500 2.500 0 1 0-5 0M6 10v4M18 10v4',
   QRIS: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2M20 14v2M14 20h2M19 19h1v1',
   Kartu: 'M3 7.500A1.500 1.500 0 0 1 4.500 6h15A1.500 1.500 0 0 1 21 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 16.500zM3 10.500h18M7 15h3',
-  Transfer: 'M4 9h15M15 5l4 4-4 4M20 16H5M9 12.500L5 16l4 4',
 };
 export const Icon = ({ name, size = 22 }) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'lain' ? 3.5 : 2} strokeLinejoin="round" strokeLinecap="round"><path d={PATHS[name]} /></svg>

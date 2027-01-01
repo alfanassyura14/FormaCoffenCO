@@ -20,6 +20,18 @@ class ReportService extends Service
         return $this->sum("SELECT SUM($col) AS v FROM orders WHERE paid_at BETWEEN ? AND ?", ...$span) - $this->sum("SELECT SUM($col) AS v FROM orders WHERE voided_at BETWEEN ? AND ?", ...$span);
     }
 
+    /** Penjualan bersih tiap hari, satu kueri untuk seluruh rentang. @return array<string, int> */
+    private function soldByDay(string $from, string $to): array
+    {
+        $days = fn (string $at) => array_column($this->all("SELECT LEFT($at, 10) AS day, CAST(SUM(subtotal-discount) AS SIGNED) AS v FROM orders WHERE $at BETWEEN ? AND ? GROUP BY day", ...$this->span($from, $to)), 'v', 'day');
+        $net = $days('paid_at');
+        foreach ($days('voided_at') as $day => $v) {
+            $net[$day] = ($net[$day] ?? 0) - $v;
+        }
+
+        return $net;
+    }
+
     private function moved(array $types, string $from, string $to): int
     {
         $in = implode(',', array_fill(0, count($types), '?'));
@@ -109,11 +121,12 @@ class ReportService extends Service
         $hours = array_count_values(array_map(fn ($o) => (int) substr($o['paid_at'], 11, 2), $paid($back(0), 'paid_at')));
         $top = $this->byMenu($back($days - 1), $back(0));
         usort($top, fn ($a, $b) => $b['qty'] <=> $a['qty']);
+        $daily = $this->soldByDay($back($days - 1), $back(0));
         $low = array_filter($this->stock->ingredients(), fn ($i) => $i['qty'] <= $i['min_qty']);
 
         return [
             'today' => $stat($back(0)), 'yesterday' => $stat($back(1)),
-            'daily' => array_map(fn ($n) => ['date' => $back($n), 'value' => $this->sold('subtotal-discount', $back($n), $back($n))], range($days - 1, 0)),
+            'daily' => array_map(fn ($n) => ['date' => $back($n), 'value' => $daily[$back($n)] ?? 0], range($days - 1, 0)),
             'hourly' => array_map(fn ($h) => ['hour' => $h, 'value' => $hours[$h] ?? 0], range(0, 23)),
             'top' => array_slice($top, 0, 6),
             'low' => array_map(fn ($i) => ['id' => $i['id'], 'name' => $i['name'], 'unit' => $i['unit'], 'qty' => $i['qty'], 'min_qty' => $i['min_qty']], array_values($low)),

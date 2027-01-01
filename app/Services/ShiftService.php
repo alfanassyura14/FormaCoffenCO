@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Support\Input;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 class ShiftService extends Service
@@ -80,20 +81,45 @@ class ShiftService extends Service
 
     public function list(mixed $from, mixed $to): array
     {
-        return array_map($this->detail(...), $this->all('SELECT * FROM shifts WHERE opened_at BETWEEN ? AND ? ORDER BY id DESC', ...$this->span(Input::date($from), Input::date($to))));
+        return $this->details($this->all('SELECT * FROM shifts WHERE opened_at BETWEEN ? AND ? ORDER BY id DESC', ...$this->span(Input::date($from), Input::date($to))));
     }
 
     private function detail(array $s): array
     {
-        $rows = $this->all('SELECT kind, category, account, COUNT(*) AS n, CAST(SUM(amount) AS SIGNED) AS amount FROM cash WHERE shift_id=? GROUP BY kind, category, account ORDER BY kind, amount DESC', $s['id']);
-        $drawer = array_values(array_filter($rows, fn ($r) => $r['account'] === 'Kas'));
-        $expected = $s['closed_at'] ? $s['expected'] : $s['opening'] + array_sum(array_map(fn ($r) => $r['kind'] === 'in' ? $r['amount'] : -$r['amount'], $drawer));
-        $sold = array_column($this->all('SELECT method, COUNT(*) AS n, CAST(SUM(total) AS SIGNED) AS total FROM orders WHERE shift_id=? GROUP BY method', $s['id']), null, 'method');
-        $methods = array_map(fn ($method) => $sold[$method] ?? ['method' => $method, 'n' => 0, 'total' => 0], OrderService::METHODS);
-        $counts = json_decode($s['counts'], true);
+        return $this->details([$s])[0];
+    }
+
+    /** Angka semua shift diambil sekaligus, jadi jumlah kuerinya tetap walau shift-nya banyak. */
+    private function details(array $shifts): array
+    {
+        if (! $shifts) {
+            return [];
+        }
+        $ids = array_column($shifts, 'id');
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $by = fn (string $sql) => collect($this->all($sql, ...$ids))->groupBy('shift_id')->map->all();
+        $cash = $by("SELECT shift_id, kind, category, account, COUNT(*) AS n, CAST(SUM(amount) AS SIGNED) AS amount FROM cash WHERE shift_id IN ($in) GROUP BY shift_id, kind, category, account ORDER BY kind, amount DESC");
+        $sold = $by("SELECT shift_id, method, COUNT(*) AS n, CAST(SUM(total) AS SIGNED) AS total, CAST(SUM(discount) AS SIGNED) AS discount FROM orders WHERE shift_id IN ($in) GROUP BY shift_id, method");
         // Pengembalian dihitung di shift saat uangnya dikembalikan, sama seperti uang laci.
-        $noncash = array_map(function ($m) use ($s, $counts) {
-            $refund = $this->sum("SELECT SUM(c.amount) AS v FROM cash c JOIN orders o ON o.id=c.order_id WHERE c.shift_id=? AND c.kind='out' AND o.method=?", $s['id'], $m['method']);
+        $refunds = $by("SELECT c.shift_id, o.method, CAST(SUM(c.amount) AS SIGNED) AS amount FROM cash c JOIN orders o ON o.id=c.order_id WHERE c.shift_id IN ($in) AND c.kind='out' GROUP BY c.shift_id, o.method");
+        $prev = $by("SELECT s.id AS shift_id, p.cashier, p.counted FROM shifts s JOIN shifts p ON p.id=(SELECT MAX(x.id) FROM shifts x WHERE x.id<s.id) WHERE s.id IN ($in)");
+
+        return array_map(fn ($s) => self::summary($s, $cash[$s['id']] ?? [], $sold[$s['id']] ?? [], $refunds[$s['id']] ?? [], $prev[$s['id']][0] ?? null), $shifts);
+    }
+
+    private static function summary(array $s, array $cash, array $sold, array $refunds, ?array $prev): array
+    {
+        $drawer = array_values(array_map(fn ($r) => Arr::except($r, 'shift_id'), array_filter($cash, fn ($r) => $r['account'] === 'Kas')));
+        $expected = $s['closed_at'] ? $s['expected'] : $s['opening'] + array_sum(array_map(fn ($r) => $r['kind'] === 'in' ? $r['amount'] : -$r['amount'], $drawer));
+        $sales = array_column($sold, null, 'method');
+        $refunded = array_column($refunds, 'amount', 'method');
+        $counts = json_decode($s['counts'], true);
+        // Cara bayar yang sudah tidak dipakai (Transfer) tetap muncul di shift lama yang memakainya, supaya totalnya tidak berubah.
+        $counted = array_keys(array_filter($counts ?? [], fn ($c) => $c['expected'] || $c['counted']));
+        $names = array_values(array_unique([...OrderService::METHODS, ...array_keys($sales), ...array_diff(array_keys($refunded), ['Tunai']), ...$counted]));
+        $methods = array_map(fn ($method) => ['method' => $method, 'n' => $sales[$method]['n'] ?? 0, 'total' => $sales[$method]['total'] ?? 0], $names);
+        $noncash = array_map(function ($m) use ($refunded, $counts) {
+            $refund = $refunded[$m['method']] ?? 0;
             $c = $counts[$m['method']] ?? null;
 
             return [...$m, 'refund' => $refund, 'expected' => $c ? $c['expected'] : $m['total'] - $refund, 'counted' => $c['counted'] ?? null, 'diff' => $c ? $c['counted'] - $c['expected'] : null];
@@ -103,8 +129,8 @@ class ShiftService extends Service
         return [
             ...$s, 'expected' => $expected, 'diff' => $s['closed_at'] ? $s['counted'] - $expected : null,
             'drawer' => $drawer, 'methods' => $methods, 'noncash' => $noncash,
-            'discount' => $this->sum('SELECT SUM(discount) AS v FROM orders WHERE shift_id=?', $s['id']),
-            'prev' => $this->get('SELECT cashier, counted FROM shifts WHERE id<? ORDER BY id DESC LIMIT 1', $s['id']),
+            'discount' => array_sum(array_column($sold, 'discount')),
+            'prev' => $prev ? Arr::except($prev, 'shift_id') : null,
         ];
     }
 }

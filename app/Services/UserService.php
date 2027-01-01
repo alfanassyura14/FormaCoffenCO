@@ -16,7 +16,7 @@ class UserService extends Service
 
     private const WAIT_SECONDS = 60;
 
-    public function needsSetup(): bool
+    public function empty(): bool
     {
         return ! User::query()->exists();
     }
@@ -102,19 +102,6 @@ class UserService extends Service
         }
     }
 
-    /** Akun admin pertama. */
-    public function setup(array $b): User
-    {
-        $this->tx(function () use ($b) {
-            if (! $this->needsSetup()) {
-                $this->fail('The admin account already exists', 409);
-            }
-            $this->save(null, [...$b, 'role' => 'admin', 'active' => true]);
-        });
-
-        return $this->login($b);
-    }
-
     public function login(array $b): User
     {
         $username = mb_substr(mb_strtolower(is_string($b['username'] ?? null) ? mb_trim($b['username']) : ''), 0, 30);
@@ -124,6 +111,9 @@ class UserService extends Service
             $this->fail('Too many attempts. Try again in '.RateLimiter::availableIn($key).' seconds.', 429);
         }
         if (! Auth::attempt(['username' => $username, 'password' => $password, 'active' => true])) {
+            if ($this->empty()) {
+                $this->fail('There is no account yet. Create the admin on the server with: php artisan pos:buat-admin', 401);
+            }
             RateLimiter::hit($key, self::WAIT_SECONDS);
             $this->fail('Wrong username or password', 401);
         }

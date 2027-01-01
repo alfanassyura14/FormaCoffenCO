@@ -233,7 +233,7 @@ class Demo extends Command
                 Carbon::setTestNow($t);
                 $done($o = $orders->checkout([
                     'type' => $this->pick(['dine', 'takeaway']), 'customer' => $this->rnd() < 0.6 ? $this->pick(self::GUESTS) : '', 'items' => $basket(),
-                    'method' => $this->pick(['Tunai', 'Tunai', 'QRIS', 'QRIS', 'QRIS', 'Kartu', 'Transfer']), 'discount' => $this->rnd() < 0.08 ? 5000 : 0, 'received' => 1000000,
+                    'method' => $this->pick(['Tunai', 'Tunai', 'QRIS', 'QRIS', 'QRIS', 'Kartu']), 'discount' => $this->rnd() < 0.08 ? 5000 : 0, 'received' => 1000000,
                 ], $cashier));
                 if ($i === 5 && $d % 5 === 2) {
                     $refund = $refunds->request(['order_id' => $o['id'], 'reason' => $this->pick(['Salah input pesanan', 'Tamu batal memesan']), 'restock' => true], $cashier);

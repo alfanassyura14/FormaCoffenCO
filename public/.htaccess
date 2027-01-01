@@ -23,3 +23,22 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# Kirim teks dalam bentuk terkompresi (kira-kira sepertiga ukurannya)
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml
+</IfModule>
+
+# Simpan berkas tampilan di perangkat, supaya tidak diunduh ulang setiap dibuka
+<IfModule mod_headers.c>
+    # Nama berkas di /build berubah setiap isinya berubah, jadi aman disimpan lama
+    <If "%{REQUEST_URI} =~ m#/build/assets/#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
+    <ElseIf "%{REQUEST_URI} =~ m#/(face|menu)/#">
+        Header set Cache-Control "public, max-age=2592000"
+    </ElseIf>
+    <ElseIf "%{REQUEST_URI} =~ m#\.(webp|png|jpe?g|svg|ico)$#">
+        Header set Cache-Control "public, max-age=86400"
+    </ElseIf>
+</IfModule>

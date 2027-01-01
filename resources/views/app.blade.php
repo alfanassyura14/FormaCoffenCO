@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#FFFFFF" />
     <link rel="icon" href="/source/icon.png" />
     <title>FORMA COFFE & CO</title>
+    <link rel="preload" as="font" type="font/woff2" href="{{ Vite::asset('resources/fonts/inter.woff2') }}" crossorigin />
     @viteReactRefresh
     @vite('resources/js/main.jsx')
   </head>

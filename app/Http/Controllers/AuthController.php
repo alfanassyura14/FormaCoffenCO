@@ -15,15 +15,9 @@ class AuthController extends Controller
     {
         return $this->ok([
             'user' => $r->user()?->active ? $r->user()->summary() : null,
-            'setup' => $this->users->needsSetup(),
             'name' => $this->settings->settings()['name'],
             'demo' => config('pos.demo') ? array_map(fn ($u) => ['username' => $u['username'], 'password' => $u['password'], 'role' => $u['role']], config('pos.demo_users')) : null,
         ]);
-    }
-
-    public function setup(Request $r)
-    {
-        return $this->ok(['user' => $this->users->setup($r->json()->all())->summary()]);
     }
 
     public function login(Request $r)

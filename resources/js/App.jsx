@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, Ctx } from './lib.js';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, Ctx, poll } from './lib.js';
 import { MENUS, grouped } from './nav.js';
 import { welcome } from './splash.js';
 import { Icon, Modal, Skeleton } from './ui.jsx';
@@ -7,22 +7,30 @@ import { Account } from './Account.jsx';
 import Login from './pages/Login.jsx';
 import PayModal from './PayModal.jsx';
 import { ShiftModal } from './Shift.jsx';
-import Kasir from './pages/Kasir.jsx';
-import Barista from './pages/Barista.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import MasterMenu from './pages/MasterMenu.jsx';
-import Stok from './pages/Stok.jsx';
-import PurchaseOrder from './pages/PurchaseOrder.jsx';
-import Supplier from './pages/Supplier.jsx';
-import Refund from './pages/Refund.jsx';
-import Absen from './pages/Absen.jsx';
-import Jadwal from './pages/Jadwal.jsx';
-import Cuti from './pages/Cuti.jsx';
-import Laporan from './pages/Laporan.jsx';
-import Pengguna from './pages/Pengguna.jsx';
-import Setelan from './pages/Setelan.jsx';
 
-const PAGES = { kasir: Kasir, barista: Barista, dashboard: Dashboard, refund: Refund, laporan: Laporan, absen: Absen, jadwal: Jadwal, cuti: Cuti, stok: Stok, po: PurchaseOrder, menu: MasterMenu, supplier: Supplier, pengguna: Pengguna, setelan: Setelan };
+/** Tiap halaman diunduh terpisah, jadi layar pertama ringan. Halaman yang boleh dibuka disiapkan di latar setelah masuk. */
+const FILES = {
+  kasir: () => import('./pages/Kasir.jsx'),
+  barista: () => import('./pages/Barista.jsx'),
+  dashboard: () => import('./pages/Dashboard.jsx'),
+  refund: () => import('./pages/Refund.jsx'),
+  laporan: () => import('./pages/Laporan.jsx'),
+  absen: () => import('./pages/Absen.jsx'),
+  jadwal: () => import('./pages/Jadwal.jsx'),
+  cuti: () => import('./pages/Cuti.jsx'),
+  stok: () => import('./pages/Stok.jsx'),
+  po: () => import('./pages/PurchaseOrder.jsx'),
+  menu: () => import('./pages/MasterMenu.jsx'),
+  supplier: () => import('./pages/Supplier.jsx'),
+  pengguna: () => import('./pages/Pengguna.jsx'),
+  setelan: () => import('./pages/Setelan.jsx'),
+};
+const loaded = {};
+const load = (k) => (loaded[k] ??= FILES[k]().catch((e) => { delete loaded[k]; throw e; }));
+const PAGES = Object.fromEntries(Object.keys(FILES).map((k) => [k, lazy(() => load(k).catch(() => ({ default: NotLoaded })))]));
+function NotLoaded() {
+  return <main><p>This page could not be loaded. Check the connection, then reload.</p><button type="button" className="btn main" onClick={() => location.reload()}>Reload</button></main>;
+}
 /** Halaman pertama setelah masuk: admin ke Dashboard, yang lain ke menu pertama miliknya. */
 const home = (user) => (user.role === 'admin' ? 'dashboard' : MENUS.find(([k]) => user.menus.includes(k))[0]);
 const route = () => location.hash.slice(2);
@@ -90,11 +98,18 @@ export default function App() {
   useEffect(() => { known.current = boot?.waiting ?? {}; setWaiting(known.current); }, [boot]);
   useEffect(() => {
     if (!isAdmin) return;
-    const t = setInterval(async () => {
+    return poll(async () => {
       try { const now = await api('/waiting'); for (const [k, text] of [['refund', 'refund'], ['cuti', 'leave']]) if (now[k] > (known.current[k] ?? 0)) toast(`New ${text} request waiting for approval`); known.current = now; setWaiting(now); } catch { /* dicoba lagi berikutnya */ }
-    }, 15000);
-    return () => clearInterval(t);
+    }, 30000);
   }, [isAdmin, toast]);
+
+  // Setelah layar pertama tampil, siapkan halaman lain supaya pindah menu langsung terbuka.
+  const menus = boot?.user.menus.join();
+  useEffect(() => {
+    if (!menus) return;
+    const t = setTimeout(async () => { for (const k of menus.split(',')) await load(k).catch(() => {}); }, 3000);
+    return () => clearTimeout(t);
+  }, [menus]);
 
   const ctx = useMemo(() => ({
     ...boot, toast, refresh, go, draft, setDraft, refundOrder, setRefundOrder,
@@ -127,7 +142,7 @@ export default function App() {
             {nav.length > 3 && <button type="button" className="burger" aria-expanded={panel === 'lain'} data-on={nav.findIndex(([k]) => k === cur) > 2 || undefined} onClick={() => setPanel('lain')}><Icon name="lain" /><span>More</span>{count(nav.slice(3))}</button>}
           </div>
         </nav>
-        <Page />
+        <Suspense fallback={<main><Skeleton /></main>}><Page /></Suspense>
       </div>
       {panel === 'lain' && <Modal title="More" onClose={() => setPanel(null)}><div className="sheet-nav">
         {grouped(nav.slice(3)).map(([g, items]) => <Fragment key={g}><h3>{g}</h3>{items.map((n) => { const [k, t] = n; return <a key={k} href={'#/' + k} aria-current={k === cur ? 'page' : undefined} onClick={() => setPanel(null)}><Icon name={k} />{t}{count([n])}</a>; })}</Fragment>)}</div></Modal>}

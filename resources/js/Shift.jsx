@@ -22,7 +22,7 @@ function CountCash({ label, value, onChange }) {
   );
 }
 
-const METHODS = ['QRIS', 'Kartu', 'Transfer'];
+const METHODS = ['QRIS', 'Kartu'];
 /** Selisih semua cara bayar dalam satu shift. Shift lama belum punya hitungan nontunai (diff null). */
 export const diffs = (s) => [{ method: 'Tunai', diff: s.diff }, ...s.noncash].filter((m) => m.diff !== null);
 export const DiffTag = ({ diff }) => <span className={'tag ' + (diff < 0 ? 'fail' : diff ? 'over' : 'good')}>{diffText(diff)}</span>;
@@ -96,7 +96,7 @@ export function ShiftModal({ onClose }) {
         <h3>Cash: everything in the drawer, including opening cash</h3>
         <CountCash label="Cash in drawer" value={amount} onChange={setAmount} />
         <h3>Non-cash: total received during the shift</h3>
-        {[['QRIS', 'Lihat di aplikasi QRIS'], ['Kartu', 'Lihat di mesin EDC'], ['Transfer', 'Lihat di mutasi rekening']].map(([m, hint]) => <div className="tally" key={m}><span><b>{tr(m)}</b><small>{hint}</small></span><Money aria-label={'Total ' + tr(m)} placeholder="0" value={other[m]} onChange={(v) => setOther({ ...other, [m]: v })} /></div>)}
+        {[['QRIS', 'Lihat di aplikasi QRIS'], ['Kartu', 'Lihat di mesin EDC']].map(([m, hint]) => <div className="tally" key={m}><span><b>{tr(m)}</b><small>{hint}</small></span><Money aria-label={'Total ' + tr(m)} placeholder="0" value={other[m]} onChange={(v) => setOther({ ...other, [m]: v })} /></div>)}
         <Field label="Note" hint="Wajib diisi kalau ada yang tidak cocok"><input maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <button className="btn main big" disabled={busy || amount == null}>Close shift</button>
       </form>

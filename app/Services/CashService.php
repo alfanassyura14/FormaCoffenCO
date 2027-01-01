@@ -47,9 +47,9 @@ class CashService extends Service
 
     public function balances(?string $until = null): array
     {
-        return array_map(fn ($name) => ['name' => $name, 'balance' => $this->sum(
-            "SELECT SUM(CASE kind WHEN 'in' THEN amount ELSE -amount END) AS v FROM cash WHERE account=? AND at<=?", $name, ($until ?? '9999-12-31').'T23:59:59',
-        )], self::ACCOUNTS);
+        $sums = array_column($this->all("SELECT account, CAST(SUM(CASE kind WHEN 'in' THEN amount ELSE -amount END) AS SIGNED) AS v FROM cash WHERE at<=? GROUP BY account", ($until ?? '9999-12-31').'T23:59:59'), 'v', 'account');
+
+        return array_map(fn ($name) => ['name' => $name, 'balance' => $sums[$name] ?? 0], self::ACCOUNTS);
     }
 
     public function list(mixed $from, mixed $to): array

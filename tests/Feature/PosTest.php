@@ -288,7 +288,7 @@ class PosTest extends TestCase
         $this->refuses('/does not match/', fn () => $this->shifts->close(['counted' => 510000], $this->dina));
         $before = $this->cash->balances()[0]['balance'];
         $s = $this->shifts->close(['counted' => 510000, 'noncash' => ['QRIS' => 20000], 'note' => 'kurang kembalian'], $this->bos);
-        $this->assertSame([['QRIS', 24200, 20000, -4200], ['Kartu', 0, 0, 0], ['Transfer', 0, 0, 0]], array_map(fn ($m) => [$m['method'], $m['expected'], $m['counted'], $m['diff']], $s['noncash']));
+        $this->assertSame([['QRIS', 24200, 20000, -4200], ['Kartu', 0, 0, 0]], array_map(fn ($m) => [$m['method'], $m['expected'], $m['counted'], $m['diff']], $s['noncash']));
         $this->assertSame([513200, -3200, 'Dina', 'Bos'], [$s['expected'], $s['diff'], $s['cashier'], $s['closed_by']]);
         $this->assertSame($before - 3200, $this->cash->balances()[0]['balance']);
         $this->balanced('2026-01-05');
@@ -307,9 +307,12 @@ class PosTest extends TestCase
     public function test_tutup_shift_mencocokkan_tiap_cara_bayar(): void
     {
         $kartu = $this->buy(['Americano' => 1], ['method' => 'Kartu']);
-        foreach (['Kartu', 'Transfer', 'QRIS'] as $method) {
-            $this->buy(['Americano' => 1], compact('method'));
+        foreach (['Kartu', 'QRIS', 'QRIS'] as $method) {
+            $last = $this->buy(['Americano' => 1], compact('method'));
         }
+        $this->refuses('/Payment method/', fn () => $this->buy(['Americano' => 1], ['method' => 'Transfer']));
+        // Transaksi Transfer dari sebelum cara bayar itu dihapus tetap ikut dihitung.
+        DB::table('orders')->where('id', $last['id'])->update(['method' => 'Transfer']);
         $this->orders->void($kartu['id'], ['reason' => 'salah']);
         $noncash = ['QRIS' => 24200, 'Kartu' => 24200, 'Transfer' => 24200];
         $this->refuses('/^Card, Transfer does not match/', fn () => $this->shifts->close(['counted' => 0, 'noncash' => ['QRIS' => 24200, 'Kartu' => 48400]], $this->dina));

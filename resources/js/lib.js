@@ -19,6 +19,14 @@ export async function api(path, method = 'GET', body, again) {
   return data;
 }
 
+/** Jalankan berkala hanya selama layarnya dilihat; begitu dibuka lagi langsung disegarkan. Tablet yang ditinggal tidak membebani server. */
+export function poll(fn, every) {
+  const t = setInterval(() => { if (!document.hidden) fn(); }, every);
+  const back = () => { if (!document.hidden) fn(); };
+  document.addEventListener('visibilitychange', back);
+  return () => { clearInterval(t); document.removeEventListener('visibilitychange', back); };
+}
+
 /** Ambil data dan (opsional) segarkan berkala. Respons lama yang datang terlambat diabaikan. */
 export function useData(path, every) {
   const { toast } = useApp();
@@ -30,8 +38,8 @@ export function useData(path, every) {
   }, [path, toast]);
   useEffect(() => {
     reload();
-    const t = every && setInterval(() => reload(true), every);
-    return () => { seq.current++; clearInterval(t); };
+    const stop = every && poll(() => reload(true), every);
+    return () => { seq.current++; if (stop) stop(); };
   }, [reload, every]);
   return [state.data, reload, state.path !== path];
 }

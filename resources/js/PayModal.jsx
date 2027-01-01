@@ -55,7 +55,7 @@ export default function PayModal({ order, onPaid, onClose }) {
             <Seg label="Discount unit" value={unit} onChange={(u) => { setUnit(u); setDisc(null); }} options={['Rp', '%']} /></div></div>
         </section>
         <section className="tender">
-          <div className="methods" role="group" aria-label="Payment method">{['Tunai', 'QRIS', 'Kartu', 'Transfer'].map((m) => <button type="button" key={m} aria-pressed={m === method} onClick={() => setMethod(m)}><Icon name={m} />{tr(m)}</button>)}</div>
+          <div className="methods" role="group" aria-label="Payment method">{['Tunai', 'QRIS', 'Kartu'].map((m) => <button type="button" key={m} aria-pressed={m === method} onClick={() => setMethod(m)}><Icon name={m} />{tr(m)}</button>)}</div>
           {cash ? <>
             <div className="got"><Money autoFocus aria-label="Amount received" value={got} onChange={setGot} placeholder="Amount received" /><p><span>Change</span><b>{lacking ? '-' : rp(got - total)}</b></p></div>
             <div className="quick">{quick.map((k, i) => <button type="button" key={k} onClick={() => setGot(k)}>{i ? nf(k) : 'Exact'}</button>)}</div>

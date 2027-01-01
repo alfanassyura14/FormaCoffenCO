@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\UserService;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -24,20 +25,30 @@ class ApiTest extends TestCase
         return $r->assertOk()->getCookie(config('session.cookie'))->getValue();
     }
 
+    private function admin(array $user): string
+    {
+        app(UserService::class)->save(null, [...$user, 'role' => 'admin']);
+
+        return $this->sessionOf($this->send(null, 'POST', '/auth/login', $user));
+    }
+
     public function test_login_hak_akses_dan_foto_menu(): void
     {
         foreach (['/boot', '/queue', '/cash?from=2026-01-01&to=2026-01-02', '/users', '/menu/1/photo'] as $p) {
             $this->send(null, 'GET', $p)->assertStatus(401);
         }
-        $this->send(null, 'GET', '/auth')->assertJson(['setup' => true, 'user' => null, 'demo' => null]);
+        $this->send(null, 'GET', '/auth')->assertJson(['user' => null, 'demo' => null]);
 
         $boss = ['username' => 'Bos', 'name' => 'Pemilik', 'password' => 'rahasia-uji'];
-        $r = $this->send(null, 'POST', '/auth/setup', $boss);
+        // Tidak ada pendaftaran: akun pertama hanya dari server.
+        $this->send(null, 'POST', '/auth/setup', $boss)->assertStatus(404);
+        $this->assertStringContainsString('pos:buat-admin', $this->send(null, 'POST', '/auth/login', $boss)->assertStatus(401)->json('error'));
+        $this->artisan('pos:buat-admin')->expectsQuestion('Nama', 'Pemilik')->expectsQuestion('Username', 'Bos')->expectsQuestion('Password (minimal 8 karakter)', 'rahasia-uji')->expectsQuestion('Ulangi password', 'rahasia-uji')->assertSuccessful();
+        $r = $this->send(null, 'POST', '/auth/login', $boss);
         $a = $this->sessionOf($r);
         $cookie = $r->getCookie(config('session.cookie'));
         $this->assertTrue($cookie->isHttpOnly());
         $this->assertSame('strict', $cookie->getSameSite());
-        $this->send(null, 'POST', '/auth/setup', [...$boss, 'username' => 'lain'])->assertStatus(409);
         $dina = $this->send($a, 'POST', '/users', ['username' => 'dina', 'name' => 'Dina', 'role' => 'kasir', 'password' => 'kasir-uji-1'])->assertOk()->json('id');
         $this->assertStringNotContainsString('password', $this->send($a, 'GET', '/users')->getContent());
 
@@ -88,7 +99,7 @@ class ApiTest extends TestCase
 
     public function test_akses_menu_per_akun(): void
     {
-        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']));
+        $a = $this->admin(['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']);
         $sari = ['username' => 'sari', 'name' => 'Sari', 'role' => 'kasir', 'password' => 'kasir-uji-1'];
         $this->send($a, 'POST', '/users', [...$sari, 'menus' => []])->assertStatus(400);
         $this->send($a, 'POST', '/users', [...$sari, 'menus' => ['pengguna']])->assertStatus(400);
@@ -125,7 +136,7 @@ class ApiTest extends TestCase
 
     public function test_menghapus_pengguna(): void
     {
-        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']));
+        $a = $this->admin(['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']);
         $dina = ['username' => 'dina', 'name' => 'Dina', 'role' => 'kasir', 'password' => 'kasir-uji-1'];
         $id = $this->send($a, 'POST', '/users', $dina)->assertOk()->json('id');
         $k = $this->sessionOf($this->send(null, 'POST', '/auth/login', $dina));
@@ -151,7 +162,7 @@ class ApiTest extends TestCase
 
     public function test_refund_hanya_disetujui_admin(): void
     {
-        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']));
+        $a = $this->admin(['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji']);
         [$d, $s] = array_map(function ($n) use ($a) {
             $u = ['username' => $n, 'name' => ucfirst($n), 'role' => 'kasir', 'password' => 'kasir-uji-1', 'menus' => ['kasir', 'laporan', 'refund']];
             $this->send($a, 'POST', '/users', $u)->assertOk();
@@ -195,7 +206,7 @@ class ApiTest extends TestCase
     {
         $this->freezeTime();
         $user = ['username' => 'bos', 'name' => 'Bos', 'password' => 'rahasia-uji'];
-        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', $user));
+        $a = $this->admin($user);
         $this->assertSame(86400, $this->send($a, 'GET', '/boot')->json('session_left'));
         // Tetap dihitung dari saat masuk, walau terus dipakai atau password diganti.
         $this->travel(13)->hours();
@@ -214,7 +225,7 @@ class ApiTest extends TestCase
     public function test_ganti_password_mengeluarkan_perangkat_lain(): void
     {
         $user = ['username' => 'bos', 'name' => 'Bos', 'password' => ' spasi depan '];
-        $a = $this->sessionOf($this->send(null, 'POST', '/auth/setup', $user));
+        $a = $this->admin($user);
         $b = $this->sessionOf($this->send(null, 'POST', '/auth/login', $user));
         $this->send($a, 'POST', '/auth/password', ['old' => 'spasi depan', 'password' => 'password-baru'])->assertStatus(400);
         $this->send($a, 'POST', '/auth/password', ['old' => ' spasi depan ', 'password' => 'password-baru'])->assertOk();

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 class OrderService extends Service
 {
     /** Tunai harus yang pertama; sisanya dicocokkan sendiri-sendiri saat tutup shift. */
-    public const METHODS = ['Tunai', 'QRIS', 'Kartu', 'Transfer'];
+    public const METHODS = ['Tunai', 'QRIS', 'Kartu'];
 
     public function __construct(private SettingService $settings, private CashService $cash, private StockService $stock, private OptionService $options) {}
 

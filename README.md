@@ -17,7 +17,7 @@ npm install
 npm run build
 ```
 
-`pos:install` membuat database `pos_cafe`, tabel, dan data awal. Aman dijalankan ulang: data yang sudah ada tidak disentuh.
+`pos:install` membuat database `pos_cafe`, tabel, dan data awal, lalu menanyakan akun admin pertama. Aman dijalankan ulang: data yang sudah ada tidak disentuh.
 
 ## Perintah
 
@@ -27,6 +27,7 @@ npm run build
 | `php artisan pos:demo` | Mencoba aplikasi dengan data contoh 30 hari (database `pos_cafe_demo`, dibuat ulang setiap dijalankan) |
 | `php artisan pos:demo --utama` | Mengisi database utama dengan data contoh sementara (hanya kalau belum ada transaksi) |
 | `php artisan pos:hapus-demo` | Menghapus semua transaksi, purchase order, shift, dan akun contoh dari database utama, setelah mencadangkannya. Menu, varian, supplier, setelan, dan akun asli tetap ada |
+| `php artisan pos:buat-admin` | Membuat akun admin |
 | `php artisan pos:backup` | Menyalin data asli ke folder `backup` |
 | `php artisan pos:reset-password` | Mengganti password kalau admin lupa |
 | `php artisan test` | Menguji perhitungan kasir, stok, dan laporan (database `pos_cafe_test`) |
@@ -51,19 +52,31 @@ Judul, tombol, label, dan pesan memakai bahasa Inggris; kalimat keterangan memak
 
 ## Akun
 
-Saat pertama dibuka, aplikasi meminta Anda membuat akun admin. Pengguna lain ditambahkan, diubah, dan dihapus dari halaman Users. Riwayat shift pengguna yang dihapus tetap ada di laporan.
+Tidak ada pendaftaran di aplikasi. Akun admin pertama dibuat dari server dengan `php artisan pos:buat-admin` (ditanyakan juga oleh `pos:install`). Pengguna lain ditambahkan, diubah, dan dihapus dari halaman Users. Riwayat shift pengguna yang dihapus tetap ada di laporan.
 
 - Kasir: menu yang dipilihkan admin di Users > Edit > Menu access. Bawaannya Cashier, Barista, Refunds, dan tiga menu Team. Setelah masuk langsung ke menu pertamanya.
 - Admin: semua halaman. Hanya admin yang bisa membuka Users. Setelah masuk langsung ke Dashboard.
 
 Akun demo ditampilkan di halaman masuk saat menjalankan `php artisan pos:demo`. Aplikasi hanya bisa dibuka dari komputer ini.
 
+## Memasang di hosting
+
+1. Arahkan domain ke folder `public`, dan pakai HTTPS. Kamera dan lokasi untuk absen hanya jalan lewat HTTPS.
+2. Jalankan `npm run build` di komputer sendiri, lalu unggah `public/build` bersama kodenya. Jangan unggah `node_modules`, `tests`, `backup`, `.git`, dan `bootstrap/cache/*.php`.
+3. Di `.env` hosting: `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` sesuai domain, dan `SESSION_SECURE_COOKIE=true`.
+4. Jalankan `composer install --no-dev --optimize-autoloader`, `php artisan pos:install`, lalu `php artisan optimize`. Ulangi `php artisan optimize` setiap kode atau `.env` berubah.
+5. Nyalakan OPcache di pengaturan PHP.
+
+Tanpa SSH: buat akun adminnya di komputer sendiri, lalu impor databasenya ke hosting. Unggah `vendor` hasil perintah Composer di atas.
+
+Kompresi dan cache berkas sudah diatur di `public/.htaccess` (Apache dan LiteSpeed). Nginx perlu pengaturan yang sama di konfigurasinya sendiri.
+
 ## Shift kasir
 
 Kasir membuka shift dengan menghitung modal awal di laci, dan menutupnya dengan menghitung uang lagi. Pembayaran hanya bisa diterima dalam shift milik kasir yang sedang masuk. Satu laci hanya punya satu shift yang buka; admin bisa menutup shift kasir lain.
 
 - Uang seharusnya = modal awal + semua uang masuk akun Kas - semua uang keluar akun Kas selama shift, termasuk belanja, pengembalian, dan pindah dana.
-- QRIS, Kartu, dan Transfer dicocokkan sendiri-sendiri: penjualan dikurangi pengembalian selama shift, dibandingkan dengan total di aplikasi QRIS, mesin EDC, dan mutasi rekening.
+- QRIS dan Kartu dicocokkan sendiri-sendiri: penjualan dikurangi pengembalian selama shift, dibandingkan dengan total di aplikasi QRIS dan mesin EDC.
 - Kasir baru melihat angka seharusnya setelah shift ditutup. Kalau tidak cocok, catatan wajib diisi.
 - Selisih tunai tercatat otomatis sebagai "Cash difference", jadi saldo Kas mengikuti uang yang dihitung. Selisih nontunai hanya tampil di laporan shift dan tidak mengubah saldo Bank.
 - Riwayat dan jumlah selisih per kasir ada di Reports > Shifts.

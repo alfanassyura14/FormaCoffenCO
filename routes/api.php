@@ -23,7 +23,6 @@ use Illuminate\Support\Facades\Route;
 Route::pattern('id', '[0-9]{1,18}');
 
 Route::get('/auth', [AuthController::class, 'show']);
-Route::post('/auth/setup', [AuthController::class, 'setup']);
 Route::post('/auth/login', [AuthController::class, 'login']);
 
 Route::middleware('masuk')->group(function () {
