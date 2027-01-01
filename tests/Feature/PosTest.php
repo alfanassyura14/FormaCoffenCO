@@ -285,7 +285,10 @@ class PosTest extends TestCase
         $this->cash->add(['kind' => 'out', 'category' => 'Internet', 'account' => 'Kas', 'amount' => 9999, 'date' => '2026-01-04']); // terjadi sebelum shift
         $this->orders->void($a['id'], ['reason' => 'salah']);
         $this->refuses('/belongs to Dina/', fn () => $this->shifts->close(['counted' => 513200], $this->raka));
+        $this->refuses('/belongs to Dina/', fn () => $this->shifts->current($this->raka));
+        $this->assertSame([513200, 3], [$this->shifts->current($this->dina)['expected'], array_sum(array_column($this->shifts->current($this->bos)['methods'], 'n'))]);
         $this->refuses('/does not match/', fn () => $this->shifts->close(['counted' => 510000], $this->dina));
+        $this->refuses('/write the reason/', fn () => $this->shifts->close(['counted' => 513200, 'noncash' => ['QRIS' => 24199], 'note' => '  '], $this->dina));
         $before = $this->cash->balances()[0]['balance'];
         $s = $this->shifts->close(['counted' => 510000, 'noncash' => ['QRIS' => 20000], 'note' => 'kurang kembalian'], $this->bos);
         $this->assertSame([['QRIS', 24200, 20000, -4200], ['Kartu', 0, 0, 0]], array_map(fn ($m) => [$m['method'], $m['expected'], $m['counted'], $m['diff']], $s['noncash']));
@@ -302,6 +305,26 @@ class PosTest extends TestCase
         [$now, $old] = $this->shifts->list('2026-01-05', '2026-01-06');
         $this->assertSame([475800, null, 510000, 513200], [$now['expected'], $now['diff'], $now['prev']['counted'], $old['expected']]);
         $this->balanced('2026-01-06');
+    }
+
+    public function test_belanja_bahan_masuk_tutup_shift_hanya_kalau_tunai(): void
+    {
+        $now = fn () => $this->shifts->current($this->dina);
+        $start = $now();
+        $po = app(PurchaseService::class);
+        $supplier = app(SupplierService::class)->save(null, ['name' => 'Toko Telur'])['id'];
+        $egg = $this->ing('Telur')['id'];
+        $receive = function (string $account, int $total) use ($po, $supplier, $egg) {
+            $id = $po->save(null, ['supplier_id' => $supplier, 'items' => [['ingredient_id' => $egg, 'qty' => 5, 'total' => $total]]], 'Bos')['id'];
+            $po->receive($id, ['account' => $account, 'items' => [['id' => $po->show($id)['items'][0]['id'], 'qty' => 5, 'total' => $total]]]);
+        };
+        $this->stock->in($egg, ['qty' => 5, 'total' => 9000, 'account' => 'Bank']);
+        $receive('Bank', 8000);
+        $this->assertSame([$start['expected'], $start['drawer'], $start['noncash']], [$now()['expected'], $now()['drawer'], $now()['noncash']]);
+        $this->stock->in($egg, ['qty' => 5, 'total' => 11000, 'account' => 'Kas']);
+        $receive('Kas', 12000);
+        $buy = collect($now()['drawer'])->firstWhere('category', 'Belanja bahan');
+        $this->assertSame([$start['expected'] - 23000, 23000, 2], [$now()['expected'], $buy['amount'], $buy['n']]);
     }
 
     public function test_tutup_shift_mencocokkan_tiap_cara_bayar(): void

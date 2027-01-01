@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { api, useAct, useApp, useData } from '../lib.js';
-import { DEFAULTS, GRANTABLE, MENUS, grouped } from '../nav.js';
-import { Field, Icon, Search, Seg, Skeleton } from '../ui.jsx';
-
-const ROLES = { admin: 'Admin', kasir: 'Cashier' };
+import { DEFAULTS, GRANTABLE, MENUS, ROLES, grouped } from '../nav.js';
+import { Field, Icon, Search, Skeleton } from '../ui.jsx';
+import Impor from './Impor.jsx';
 
 export default function Pengguna() {
   const { user } = useApp();
@@ -13,6 +12,7 @@ export default function Pengguna() {
   const [del, setDel] = useState(null); // id yang sedang diminta konfirmasi hapus
   const [busy, act] = useAct();
   if (!list) return <Skeleton />;
+  if (edit === 'impor') return <Impor kind="pengguna" onBack={() => setEdit(null)} onDone={reload} />;
   if (edit) return <Editor item={edit} onBack={() => setEdit(null)} onSaved={async () => { await reload(); setEdit(null); }} />;
 
   const shown = list.filter((u) => `${u.name} ${u.username} ${ROLES[u.role]}`.toLowerCase().includes(q.trim().toLowerCase()));
@@ -21,8 +21,9 @@ export default function Pengguna() {
     <main>
       <header className="top"><h1>Users<em>{list.length}</em></h1><div className="acts">
         <Search label="Search users" value={q} onChange={setQ} />
+        <button type="button" className="btn small white" onClick={() => setEdit('impor')}>Import</button>
         <button type="button" className="btn small main" onClick={() => setEdit({ name: '', username: '', role: 'kasir', active: true, menus: DEFAULTS })}>Add user</button></div></header>
-      <p className="muted">Admin bisa membuka semua menu. Untuk akun kasir, pilih menunya lewat Edit.</p>
+      <p className="muted">Admin bisa membuka semua menu. Untuk akun lain, pilih menunya lewat Edit.</p>
       <div className="scroll card flush"><table>
         <thead><tr><th>Name</th><th className="hide-m">Username</th><th>Role</th><th className="hide-m">Status</th><th><span className="sr">Actions</span></th></tr></thead>
         <tbody>{shown.map((u) => del === u.id
@@ -42,7 +43,7 @@ function Editor({ item, onBack, onSaved }) {
   const [busy, act] = useAct();
   const set = (d) => setV({ ...v, ...d });
   const admin = v.role === 'admin', all = GRANTABLE.map(([k]) => k);
-  // Akun admin yang dijadikan kasir mulai dari akses dasar, bukan semua menu.
+  // Akun admin yang diganti perannya mulai dari akses dasar, bukan semua menu.
   const setRole = (role) => set({ role, menus: role === 'admin' ? v.menus : item.role === 'admin' ? DEFAULTS : v.menus });
   const flip = (k) => set({ menus: v.menus.includes(k) ? v.menus.filter((x) => x !== k) : [...v.menus, k] });
   const count = all.filter((k) => v.menus.includes(k)).length;
@@ -57,7 +58,7 @@ function Editor({ item, onBack, onSaved }) {
           <Field label="Name"><input autoFocus={!v.id} required maxLength={60} value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
           <Field label="Username" hint="Dipakai untuk masuk. Minimal 3 karakter."><input required minLength={3} maxLength={30} autoCapitalize="none" autoComplete="off" value={v.username} onChange={(e) => set({ username: e.target.value })} /></Field>
           <Field label={v.id ? 'New password' : 'Password'} hint={v.id ? 'Kosongkan kalau tidak diganti' : 'Minimal 8 karakter'}><input type="password" required={!v.id} minLength={8} autoComplete="new-password" value={v.password} onChange={(e) => set({ password: e.target.value })} /></Field>
-          <div className="field"><span>Role</span><Seg label="Role" value={v.role} onChange={setRole} options={[['kasir', 'Cashier'], ['admin', 'Admin']]} /></div>
+          <Field label="Role"><select value={v.role} onChange={(e) => setRole(e.target.value)}>{Object.entries(ROLES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></Field>
           {v.id && v.id !== user.id && <label className="check"><input type="checkbox" className="switch" checked={v.active} onChange={(e) => set({ active: e.target.checked })} />Account active</label>}
         </section>
         <section className="grants" aria-labelledby="akses">

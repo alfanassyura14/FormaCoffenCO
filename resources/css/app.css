@@ -140,7 +140,7 @@ input:not([type='checkbox']):focus, select:focus { border-color: var(--ink); box
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); } .pad button { height: 54px; background: var(--card); font: 600 23px var(--sans); display: grid; place-items: center; } .pad button:hover { background: var(--soft); } .pad button:active, .quick button:active { background: var(--ink); color: var(--bg); }
 .wait { flex: 1; min-height: 240px; background: var(--soft); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; font-weight: 600; } .wait p { max-width: 280px; }
 .done { padding: 6px 0 22px; border-bottom: 1px solid var(--ink); display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: center; } .done i { grid-row: span 3; align-self: stretch; width: 64px; background: var(--red); color: var(--mark); display: grid; place-items: center; } .done b { font: 600 44px/1.1 var(--sans); } .done span { font-weight: 600; }
-.tally { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 12px; }
+.lines .total { padding-top: 8px; border-top: 1px solid var(--line); } .tally .tag { display: inline-block; margin-top: 6px; } .tally { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 12px; }
 
 /* Panel & rincian */
 .who { display: flex; flex-direction: column; gap: 6px; } .who h2 { font-size: 48px; } .who.sm h2 { font-size: 38px; } .who span { color: var(--mute); } .who .nm { font: 600 28px var(--sans); }
@@ -170,6 +170,7 @@ td b { font-weight: 600; } tr.pick { cursor: pointer; } tr.pick:hover { backgrou
 .scan-bar { display: flex; gap: 6px; margin: 16px 0 14px; } .scan-bar span { flex: 1; height: 8px; background: var(--line); transition: background-color 0.2s; } .scan-bar span[data-ok] { background: var(--good); }
 .scan-done { max-width: 460px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; } .scan-done b { font: 600 72px/1 var(--sans); } .scan-done .btn { align-self: stretch; }
 .note { padding: 16px 18px; background: var(--soft); font-weight: 600; } .shots { display: flex; gap: 16px; flex-wrap: wrap; } .files { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--card); } .files > * { display: flex; align-items: center; gap: 14px; padding: 10px 12px; min-height: 76px; } .files > * + * { border-top: 1px solid var(--line); } .files a:hover { background: var(--soft); } .files b, .files small { display: block; overflow-wrap: anywhere; } .files b { font-weight: 600; } .files small { color: var(--mute); font-size: 13px; } .file[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; } .thumb { width: 56px; height: 56px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--soft); font-size: 13px; font-weight: 700; } .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.sheet { border: 1px solid var(--line); background: var(--card); } .sheet :is(th, td) { height: 38px; padding: 6px 12px; } .sheet :is(th, td) + :is(th, td) { border-left: 1px solid var(--line); }
 .shots figure { margin: 0; } .shots img { display: block; width: 220px; } .shots figcaption { padding-top: 6px; font-size: 13px; color: var(--mute); }
 @media (max-width: 760px) { .scan { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
 /* Jadwal mingguan */
@@ -219,7 +220,8 @@ td .plus { color: var(--good); } td .minus { color: var(--fail); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; } .modal-head h2 { font-size: 32px; }
 .sheet-nav h3 { grid-column: 1 / -1; min-height: 0; padding: 8px 0 0; border: 0; color: var(--mute); }
 .sheet-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .sheet-nav > a { min-height: 88px; padding: 14px; border: 1px solid var(--edge); font-weight: 600; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; } .sheet-nav [aria-current] { background: var(--ink); color: var(--bg); }
-.receipt { padding: 22px; background: #fff; color: #141412; border: 1px solid #dddcd8; font-size: 13px; line-height: 1.6; } .receipt h3 { text-align: center; font: 600 24px/1.3 var(--sans); text-transform: uppercase; } .receipt .logo { display: block; width: 62%; height: auto; margin: 0 auto 10px; } .receipt b { font-weight: 700; text-align: right; overflow-wrap: anywhere; min-width: 0; } .receipt p { display: flex; justify-content: space-between; gap: 10px; } .receipt .c { justify-content: center; text-align: center; } .receipt .nm { font-weight: 700; } .receipt .tot { font-size: 16px; font-weight: 700; } .receipt hr { border: 0; border-top: 1px solid #141412; margin: 9px 0; }
+/* Kertas struk 80 mm: area cetaknya 72 mm. Di layar ukurannya sama dengan hasil cetak. */
+.receipt { width: 80mm; max-width: 100%; margin: 0 auto; padding: 4mm; background: #fff; color: #141412; border: 1px solid #dddcd8; font-size: 13px; line-height: 1.6; } .receipt h3 { text-align: center; font: 600 24px/1.3 var(--sans); text-transform: uppercase; } .receipt .logo { display: block; width: 62%; height: auto; margin: 0 auto 10px; } .receipt b { font-weight: 700; text-align: right; overflow-wrap: anywhere; min-width: 0; } .receipt p { display: flex; justify-content: space-between; gap: 10px; } .receipt .c { justify-content: center; text-align: center; } .receipt .nm { font-weight: 700; } .receipt .tot { font-size: 16px; font-weight: 700; } .receipt hr { border: 0; border-top: 1px solid #141412; margin: 9px 0; }
 .toast { position: fixed; inset: 20px auto auto 50%; transform: translateX(-50%); margin: 0; max-width: calc(100vw - 32px); padding: 15px 20px; border: 1px solid var(--bg); background: var(--ink); color: var(--bg); font-weight: 600; } .toast.bad { background: var(--red); color: var(--on-red); }
 .people { display: flex; flex-direction: column; border-top: 1px solid var(--ink); } .people > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } .people b { font-weight: 600; } .check { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 
@@ -268,7 +270,9 @@ td .plus { color: var(--good); } td .minus { color: var(--fail); }
 @media (min-width: 640px) and (max-width: 900px) { .hide-m { display: revert; } } /* tablet tegak: kolom tabel tetap lengkap */
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
 @media print {
-  @page { margin: 8mm; } :root { --card: #fff; }
-  html, body, #root { height: auto; background: #fff; } .app, .toast, .modal-head, .modal .btn { display: none !important; }
-  .modal { position: static; width: 100%; max-width: none; max-height: none; padding: 0; margin: 0; border: 0; overflow: visible; animation: none; } .modal .stack > :not(.receipt) { display: none; } .receipt { width: 72mm; padding: 0; margin: 0 auto; border: 0; }
+  @page { size: 80mm 297mm; margin: 4mm; } :root { --card: #fff; }
+  /* Hanya struk yang dicetak, di mana pun letaknya: semua yang bukan struk, isinya, atau pembungkusnya disembunyikan. */
+  body :not(:has(.receipt), .receipt, .receipt *) { display: none !important; }
+  html, body, body :has(.receipt) { display: block !important; position: static !important; width: auto !important; max-width: none !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: visible !important; transform: none !important; animation: none !important; background: #fff !important; }
+  .receipt { width: 72mm; padding: 0; border: 0; }
 }

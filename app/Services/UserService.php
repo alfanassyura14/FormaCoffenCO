@@ -32,10 +32,10 @@ class UserService extends Service
             $v = [
                 'username' => self::username($b['username'] ?? null),
                 'name' => Input::text($b['name'] ?? null, 'Name', required: true, max: 60),
-                'role' => Input::oneOf($b['role'] ?? null, ['admin', 'kasir'], 'Role'),
+                'role' => Input::oneOf($b['role'] ?? null, array_keys(User::ROLES), 'Role'),
                 'active' => ($b['active'] ?? true) !== false,
             ];
-            if (array_key_exists('menus', $b) && $v['role'] === 'kasir') {
+            if (array_key_exists('menus', $b) && $v['role'] !== 'admin') {
                 $v['menus'] = self::menus($b['menus']);
             }
             if (User::where('username', $v['username'])->where('id', '<>', $id ?? 0)->exists()) {
@@ -146,7 +146,7 @@ class UserService extends Service
         DB::table('sessions')->where('user_id', $userId)->when($except, fn ($q) => $q->where('id', '<>', $except))->delete();
     }
 
-    private static function username(mixed $v): string
+    public static function username(mixed $v): string
     {
         $s = strtolower(Input::text($v, 'Username', required: true, max: 30));
 
@@ -154,7 +154,7 @@ class UserService extends Service
     }
 
     /** bcrypt hanya membaca 72 byte pertama, jadi yang lebih panjang ditolak. */
-    private static function password(mixed $v): string
+    public static function password(mixed $v): string
     {
         return match (true) {
             ! is_string($v) || mb_strlen($v) < 8 => (new self)->fail('The password needs at least 8 characters'),

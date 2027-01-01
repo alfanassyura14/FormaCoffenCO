@@ -17,7 +17,9 @@ export const MENUS = [
 ];
 /** Mengelola akun hanya untuk admin, supaya tidak ada yang bisa menaikkan haknya sendiri. */
 export const GRANTABLE = MENUS.filter(([k]) => k !== 'pengguna');
-/** Akses awal akun kasir baru, sama dengan di app/Models/User.php. */
-export const DEFAULTS = ['kasir', 'barista', 'refund', 'absen', 'jadwal', 'cuti'];
+/** Peran, sama dengan di app/Models/User.php. */
+export const ROLES = { kasir: 'Cashier', barista: 'Barista', headbar: 'Head Bar', kitchen: 'Kitchen', purchasing: 'Purchasing', admin: 'Admin' };
+/** Akses awal semua peran selain admin, sama dengan di app/Models/User.php. */
+export const DEFAULTS = ['kasir', 'barista', 'dashboard', 'refund', 'absen', 'jadwal', 'cuti', 'stok', 'po'];
 /** [[kelompok, [menu, ...]], ...] sesuai urutan. */
 export const grouped = (list) => [...Map.groupBy(list, (m) => m[2])];

@@ -54,7 +54,7 @@ Judul, tombol, label, dan pesan memakai bahasa Inggris; kalimat keterangan memak
 
 Tidak ada pendaftaran di aplikasi. Akun admin pertama dibuat dari server dengan `php artisan pos:buat-admin` (ditanyakan juga oleh `pos:install`). Pengguna lain ditambahkan, diubah, dan dihapus dari halaman Users. Riwayat shift pengguna yang dihapus tetap ada di laporan.
 
-- Kasir: menu yang dipilihkan admin di Users > Edit > Menu access. Bawaannya Cashier, Barista, Refunds, dan tiga menu Team. Setelah masuk langsung ke menu pertamanya.
+- Cashier, Barista, Head Bar, Kitchen, dan Purchasing: menu yang dipilihkan admin di Users > Edit > Menu access. Bawaannya sama untuk semua: Cashier, Barista, Refunds, Dashboard, menu Inventory, dan menu Team. Setelah masuk langsung ke menu pertamanya.
 - Admin: semua halaman. Hanya admin yang bisa membuka Users. Setelah masuk langsung ke Dashboard.
 
 Akun demo ditampilkan di halaman masuk saat menjalankan `php artisan pos:demo`. Aplikasi hanya bisa dibuka dari komputer ini.
@@ -75,9 +75,9 @@ Kompresi dan cache berkas sudah diatur di `public/.htaccess` (Apache dan LiteSpe
 
 Kasir membuka shift dengan menghitung modal awal di laci, dan menutupnya dengan menghitung uang lagi. Pembayaran hanya bisa diterima dalam shift milik kasir yang sedang masuk. Satu laci hanya punya satu shift yang buka; admin bisa menutup shift kasir lain.
 
-- Uang seharusnya = modal awal + semua uang masuk akun Kas - semua uang keluar akun Kas selama shift, termasuk belanja, pengembalian, dan pindah dana.
+- Uang seharusnya = modal awal + semua uang masuk akun Kas - semua uang keluar akun Kas selama shift, termasuk belanja, pengembalian, dan pindah dana. Belanja bahan yang dibayar dari Bank tidak ditampilkan dan tidak dihitung.
 - QRIS dan Kartu dicocokkan sendiri-sendiri: penjualan dikurangi pengembalian selama shift, dibandingkan dengan total di aplikasi QRIS dan mesin EDC.
-- Kasir baru melihat angka seharusnya setelah shift ditutup. Kalau tidak cocok, catatan wajib diisi.
+- Saat menutup shift, kasir melihat total transaksi per cara bayar dan uang yang seharusnya ada. Kalau ada yang kurang atau lebih, alasannya wajib diisi.
 - Selisih tunai tercatat otomatis sebagai "Cash difference", jadi saldo Kas mengikuti uang yang dihitung. Selisih nontunai hanya tampil di laporan shift dan tidak mengubah saldo Bank.
 - Riwayat dan jumlah selisih per kasir ada di Reports > Shifts.
 
@@ -114,11 +114,13 @@ Tombol Download CSV di Reports mengunduh isi tab yang sedang dibuka (Cash book, 
 - Bahan pesanan yang sudah dibuat tidak dikembalikan ke stok dan tetap dihitung sebagai biaya.
 - Uangnya dikembalikan sendiri ke tamu; aplikasi hanya mencatat.
 
-## Import menu dan bahan
+## Import menu, bahan, dan akun
 
-- Tombol Import ada di halaman Menu dan Stock. Unduh template-nya, isi, simpan sebagai CSV, lalu unggah. Isinya diperiksa dan ditampilkan dulu sebelum disimpan.
+- Tombol Import ada di halaman Menu, Stock, dan Users (khusus admin). Unduh template Excel-nya (dropdown berisi kategori, bahan, dan varian yang ada saat itu), isi, lalu unggah. CSV dengan kolom yang sama juga diterima. Isinya diperiksa dan ditampilkan dulu sebelum disimpan.
 - Import bahan dulu, baru menu, karena resep mencari bahan berdasarkan namanya. Kategori yang belum ada dibuat otomatis.
-- Hanya menambah: nama yang sudah ada dilewati. Kalau ada satu baris yang salah, tidak ada yang disimpan.
+- Resep ditulis satu baris satu bahan: baris tanpa nama menu melanjutkan menu di atasnya, jadi filenya jangan diurutkan.
+- Akun: paling banyak 100 per file, selain admin mendapat akses menu bawaan. Filenya berisi password, jadi hapus setelah diimport.
+- Hanya menambah: nama (untuk akun: username) yang sudah ada dilewati. Kalau ada satu baris yang salah, tidak ada yang disimpan.
 
 ## Gambar menu
 

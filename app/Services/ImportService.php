@@ -3,64 +3,88 @@
 namespace App\Services;
 
 use App\Exceptions\UserError;
+use App\Models\User;
+use App\Support\Excel;
 use App\Support\Input;
 use Closure;
+use Illuminate\Support\Facades\Hash;
 
 /**
- * Tambah banyak menu atau bahan dari CSV. Diperiksa dulu tanpa menyimpan, lalu disimpan semua atau tidak sama sekali.
+ * Tambah banyak menu, bahan, atau akun dari Excel atau CSV. Diperiksa dulu tanpa menyimpan, lalu disimpan semua atau tidak sama sekali.
  * Nama yang sudah ada dilewati, jadi file yang sama aman diunggah dua kali.
  */
 class ImportService extends Service
 {
-    /** Judul kolom sama dengan template di resources/js/pages/Impor.jsx. */
-    public const MENU = ['name' => 'Item name', 'category' => 'Category', 'price' => 'Selling price', 'station' => 'Made at', 'recipe' => 'Recipe', 'groups' => 'Variants'];
+    /** Judul kolom di template. Keterangannya ada di resources/js/pages/Impor.jsx. */
+    public const MENU = ['name' => 'Item name', 'category' => 'Category', 'price' => 'Selling price', 'station' => 'Made at', 'ingredient' => 'Ingredient', 'amount' => 'Amount', 'group' => 'Variants'];
 
     public const INGREDIENT = ['name' => 'Ingredient name', 'unit' => 'Unit', 'min_qty' => 'Minimum stock', 'qty' => 'Opening stock', 'cost' => 'Cost per unit'];
 
-    private const MAX_ROWS = 500;
+    public const USER = ['name' => 'Name', 'username' => 'Username', 'password' => 'Password', 'role' => 'Role'];
+
+    private const MAX_ROWS = 1000;
+
+    /** Mengacak password sengaja lambat, sekitar seperempat detik per akun. */
+    private const MAX_USERS = 100;
 
     private const MAX_BYTES = 1024 * 1024;
 
-    public function __construct(private MenuService $menu, private StockService $stock) {}
+    public function __construct(private MenuService $menu, private StockService $stock, private UserService $users) {}
 
-    public function ingredients(string $csv, bool $save): array
+    public function ingredients(string $file, bool $save): array
     {
-        return $this->import($csv, self::INGREDIENT, 'SELECT name FROM ingredients WHERE deleted=0', $save, fn ($r) => [
-            'name' => Input::text($r['name'], 'Ingredient name', required: true, max: 80),
-            'unit' => Input::text($r['unit'], 'Unit', required: true, max: 20),
-            'min_qty' => Input::num(self::decimal($r['min_qty'], 'Minimum stock'), 'Minimum stock'),
-            'qty' => Input::num(self::decimal($r['qty'], 'Opening stock'), 'Opening stock'),
-            'cost' => Input::num(self::decimal($r['cost'], 'Cost per unit'), 'Cost per unit'),
-        ], fn ($v) => $this->stock->save(null, $v));
+        $items = array_map(fn ($line, $r) => [$line => $r], array_keys($lines = $this->lines($file, self::INGREDIENT)), $lines);
+
+        return $this->import($items, 'SELECT name FROM ingredients WHERE deleted=0', $save, function ($rows) {
+            $r = reset($rows);
+
+            return [
+                'name' => Input::text($r['name'], 'Ingredient name', required: true, max: 80),
+                'unit' => Input::text($r['unit'], 'Unit', required: true, max: 20),
+                'min_qty' => Input::num(self::decimal($r['min_qty'], 'Minimum stock'), 'Minimum stock'),
+                'qty' => Input::num(self::decimal($r['qty'], 'Opening stock'), 'Opening stock'),
+                'cost' => Input::num(self::decimal($r['cost'], 'Cost per unit'), 'Cost per unit'),
+            ];
+        }, fn ($v) => $this->stock->save(null, $v));
     }
 
-    public function menu(string $csv, bool $save): array
+    public function menu(string $file, bool $save): array
     {
         $ingredients = self::byName($this->all('SELECT id, name, unit FROM ingredients WHERE deleted=0'));
         $groups = self::byName($this->all('SELECT id, name FROM option_groups'));
         // Dicari lewat database, supaya huruf besar dan aksen dianggap sama persis seperti aturan nama unik kategori.
         $category = fn (string $name) => $this->get('SELECT id FROM categories WHERE name=?', $name)['id'] ?? null;
 
-        return $this->import($csv, self::MENU, 'SELECT name FROM menu_items WHERE deleted=0', $save, function ($r) use ($ingredients, $groups, $category) {
+        return $this->import(self::group($this->lines($file, self::MENU)), 'SELECT name FROM menu_items WHERE deleted=0', $save, function ($rows) use ($ingredients, $groups, $category) {
+            [$first, $r] = [array_key_first($rows), reset($rows)];
             $name = Input::text($r['name'], 'Item name', required: true, max: 80);
             $cat = Input::text($r['category'], 'Category', required: true, max: 40);
-            $station = ['bar' => 'bar', 'kitchen' => 'dapur', 'dapur' => 'dapur'][self::key($r['station'])] ?? $this->fail('Made at must be Bar or Kitchen');
-            $recipe = [];
-            foreach (self::parts($r['recipe']) as $part) {
-                $i = preg_match('/^(.+):\s*([\d.,]+)\s*(\D*)$/u', $part, $m) ? self::pick($ingredients, $m[1], 'Ingredient') : $this->fail("Recipe \"$part\" must be written as Name: amount");
-                if ($m[3] !== '' && self::key($m[3]) !== self::key($i['unit'])) {
-                    $this->fail("{$i['name']} is measured in {$i['unit']}, not {$m[3]}");
+            $v = [
+                'name' => $name, 'category' => $cat, 'new_category' => ! $category($cat), 'price' => self::price($r['price']),
+                'station' => ['bar' => 'bar', 'kitchen' => 'dapur', 'dapur' => 'dapur'][self::key($r['station'])] ?? $this->fail('Made at must be Bar or Kitchen'),
+                'recipe' => [], 'groups' => [],
+            ];
+            foreach ($rows as $line => $r) {
+                try {
+                    if ($r['ingredient'] !== '') {
+                        $i = self::pick($ingredients, $r['ingredient'], 'Ingredient');
+                        if (isset($v['recipe'][$i['id']])) {
+                            $this->fail("{$i['name']} is used twice in the recipe");
+                        }
+                        $qty = $r['amount'] === '' ? $this->fail("Amount of {$i['name']} is required") : Input::num(self::decimal($r['amount'], "Amount of {$i['name']}"), "Amount of {$i['name']}", 0.001);
+                        $v['recipe'][$i['id']] = ['ingredient_id' => $i['id'], 'qty' => $qty, 'name' => $i['name'], 'unit' => $i['unit']];
+                    } elseif ($r['amount'] !== '') {
+                        $this->fail('The amount has no ingredient');
+                    }
+                    if ($r['group'] !== '') {
+                        $v['groups'][] = self::pick($groups, $r['group'], 'Variant')['id'];
+                    }
+                } catch (UserError $e) {
+                    throw $line === $first ? $e : new UserError("Row $line: {$e->getMessage()}");
                 }
-                if (isset($recipe[$i['id']])) {
-                    $this->fail("{$i['name']} is used twice in the recipe");
-                }
-                $recipe[$i['id']] = ['ingredient_id' => $i['id'], 'qty' => Input::num(self::decimal($m[2], "Amount of {$i['name']}"), "Amount of {$i['name']}", 0.001)];
             }
 
-            return [
-                'name' => $name, 'category' => $cat, 'new_category' => ! $category($cat), 'price' => self::price($r['price']), 'station' => $station,
-                'recipe' => array_values($recipe), 'groups' => array_map(fn ($g) => self::pick($groups, $g, 'Variant')['id'], self::parts($r['groups'])),
-            ];
+            return [...$v, 'recipe' => array_values($v['recipe'])];
         }, function ($v) use ($category) {
             $id = $category($v['category']);
             if (! $id) {
@@ -71,26 +95,116 @@ class ImportService extends Service
         });
     }
 
-    /** @return array{rows: list<array>, added: int, skipped: int, errors: int, saved: bool} */
-    private function import(string $csv, array $columns, string $existing, bool $save, Closure $read, Closure $add): array
+    /** Akun baru selain admin mendapat akses menu bawaan. Username yang sudah dipakai dilewati, jadi akun lama tidak berubah. */
+    public function users(string $file, bool $save): array
     {
-        $lines = $this->lines($csv, $columns);
+        $items = array_map(fn ($line, $r) => [$line => $r], array_keys($lines = $this->lines($file, self::USER, self::MAX_USERS)), $lines);
+        $hashes = [];
+        $roles = ['kasir' => 'kasir'];
+        foreach (User::ROLES as $role => $label) {
+            $roles[self::key($label)] = $role;
+        }
+        $run = fn (bool $save) => $this->import($items, 'SELECT username AS name FROM users WHERE deleted=0', $save, function ($rows) use ($roles) {
+            $r = reset($rows);
 
-        return $this->tx(function () use ($lines, $existing, $save, $read, $add) {
+            return [
+                'line' => array_key_first($rows), 'name' => Input::text($r['name'], 'Name', required: true, max: 60), 'username' => UserService::username($r['username']),
+                'password' => UserService::password($r['password']),
+                'role' => $roles[self::key($r['role'])] ?? $this->fail('Role must be '.implode(', ', User::ROLES)),
+            ];
+        }, function ($v) use (&$hashes) {
+            $this->users->save(null, [...$v, 'password' => $hashes[$v['line']] ?? $v['password']]);
+        }, 'username');
+        $result = $run(false);
+        if ($save && ! $result['errors']) {
+            // Diacak sebelum kunci data dipegang, supaya kasir yang sedang menerima pembayaran tidak ikut menunggu.
+            if (function_exists('set_time_limit')) {
+                set_time_limit(120);
+            }
+            foreach ($result['rows'] as $r) {
+                if ($r['status'] === 'new') {
+                    $hashes[$r['line']] = Hash::make($r['value']['password']);
+                }
+            }
+        }
+        $result = $save ? $run(true) : $result;
+        foreach ($result['rows'] as &$r) {
+            unset($r['value']['password']);
+        }
+
+        return $result;
+    }
+
+    /** Template Excel dengan dropdown berisi data yang ada sekarang. */
+    public function template(string $kind): string
+    {
+        $names = fn (string $sql) => array_column($this->all($sql), 'name');
+        if ($kind === 'ingredients') {
+            return Excel::template([
+                'Ingredient name' => ['width' => 30], 'Unit' => ['width' => 12], 'Minimum stock' => ['width' => 16], 'Opening stock' => ['width' => 16], 'Cost per unit' => ['width' => 16],
+            ], [['CONTOH Biji kopi', 'g', 500, 2000, 180], ['CONTOH Telur', 'butir', 10, 30, 2000]], ['Unit' => ['g', 'ml', 'pcs', 'buah', 'butir', 'lembar']], self::MAX_ROWS);
+        }
+        if ($kind === 'users') {
+            return Excel::template([
+                'Name' => ['width' => 28], 'Username' => ['width' => 20, 'text' => true], 'Password' => ['width' => 20, 'text' => true], 'Role' => ['width' => 14, 'strict' => true],
+            ], [['CONTOH Dina Putri', 'dina', 'minimal-8-huruf', 'Cashier'], ['CONTOH Budi', 'budi', 'minimal-8-huruf', 'Barista']], ['Role' => array_values(User::ROLES)], self::MAX_USERS);
+        }
+        $ingredients = $this->all('SELECT name, unit FROM ingredients WHERE deleted=0 ORDER BY name');
+
+        return Excel::template([
+            'Item name' => ['width' => 30], 'Category' => ['width' => 18], 'Selling price' => ['width' => 14, 'money' => true], 'Made at' => ['width' => 12, 'strict' => true],
+            'Ingredient' => ['width' => 26, 'strict' => true], 'Amount' => ['width' => 12], 'Variants' => ['width' => 20, 'strict' => true],
+        ], [
+            ['CONTOH Es Kopi Susu', 'Kopi', 18000, 'Bar', 'Biji kopi', 18, ''], ['', '', '', '', 'Susu UHT', 120, ''], ['', '', '', '', 'Gula aren', 20, ''],
+            ['CONTOH Roti Bakar', 'Makanan', 15000, 'Kitchen', '', '', ''],
+        ], [
+            'Category' => $names('SELECT name FROM categories ORDER BY sort, id'), 'Made at' => ['Bar', 'Kitchen'], 'Ingredient' => array_column($ingredients, 'name'),
+            'Unit' => array_column($ingredients, 'unit'), 'Variants' => $names('SELECT name FROM option_groups ORDER BY name'),
+        ], self::MAX_ROWS);
+    }
+
+    /**
+     * Baris tanpa nama menu melanjutkan menu di atasnya; begitu juga baris yang mengulang nama dan isi yang sama.
+     *
+     * @return list<array<int, array<string, string>>>
+     */
+    private static function group(array $lines): array
+    {
+        $items = [];
+        $head = null;
+        foreach ($lines as $line => $r) {
+            $own = array_map(self::key(...), [$r['name'], $r['category'], $r['price'], $r['station']]);
+            $rest = implode('', array_slice($own, 1));
+            if ($head && (implode('', $own) === '' || $own[0] === $head[0] && ($rest === '' || $own === $head))) {
+                $items[array_key_last($items)][$line] = $r;
+            } else {
+                $items[] = [$line => $r];
+                $head = $own;
+            }
+        }
+
+        return $items;
+    }
+
+    /** @return array{rows: list<array>, added: int, skipped: int, errors: int, saved: bool} */
+    private function import(array $items, string $existing, bool $save, Closure $read, Closure $add, string $by = 'name'): array
+    {
+        return $this->tx(function () use ($items, $existing, $save, $read, $add, $by) {
             $known = array_fill_keys(array_map(fn ($r) => self::key($r['name']), $this->all($existing)), true);
             [$seen, $rows] = [[], []];
-            foreach ($lines as $line => $cells) {
-                $key = self::key($cells['name']);
+            foreach ($items as $lines) {
+                [$line, $cells] = [array_key_first($lines), reset($lines)];
+                $key = self::key($cells[$by]);
                 $row = ['line' => $line, 'name' => $cells['name'], 'message' => ''];
                 try {
-                    if (str_starts_with($key, 'contoh ')) {
+                    if (str_starts_with(self::key($cells['name']), 'contoh ')) {
                         $row = [...$row, 'status' => 'skip', 'message' => 'Example row'];
                     } elseif (isset($known[$key])) {
                         $row = [...$row, 'status' => 'skip', 'message' => 'Already exists'];
                     } else {
-                        $row = [...$row, 'status' => 'new', 'value' => $read($cells)];
+                        $row = [...$row, 'status' => 'new', 'value' => $read($lines)];
                         if (isset($seen[$key])) {
-                            $this->fail("Same name as row {$seen[$key]}");
+                            $this->fail("Same $by as row {$seen[$key]}");
                         }
                         $seen[$key] = $line;
                     }
@@ -123,14 +237,45 @@ class ImportService extends Service
     }
 
     /** @return array<int, array<string, string>> nomor baris di Excel => isi tiap kolom */
-    private function lines(string $csv, array $columns): array
+    private function lines(string $file, array $columns, int $max = self::MAX_ROWS): array
     {
-        if (strlen($csv) > self::MAX_BYTES) {
+        if (strlen($file) > self::MAX_BYTES) {
             $this->fail('The file is too large', 413);
         }
-        if (str_starts_with($csv, "PK\x03\x04") || str_starts_with($csv, "\xD0\xCF\x11\xE0")) {
-            $this->fail('This is an Excel file. In Excel choose Save As, then CSV, and upload that file.');
+        if (str_starts_with($file, "\xD0\xCF\x11\xE0")) {
+            $this->fail('This Excel file is too old or has a password. Save it as .xlsx without a password.');
         }
+        $at = null;
+        $rows = [];
+        foreach (str_starts_with($file, "PK\x03\x04") ? Excel::read($file) : self::csv($file) as $n => $cells) {
+            $cells = array_map(fn ($c) => mb_trim((string) $c), $cells);
+            if (implode('', $cells) === '') {
+                continue;
+            }
+            if ($at === null) {
+                $titles = array_map(self::key(...), $cells);
+                $at = array_map(fn ($title) => array_search(self::key($title), $titles, true), $columns);
+                if ($missing = array_intersect_key($columns, array_filter($at, fn ($i) => $i === false))) {
+                    $this->fail('The file does not match the template. Missing column: '.implode(', ', $missing));
+                }
+
+                continue;
+            }
+            $row = array_map(fn ($i) => $cells[$i] ?? '', $at);
+            if (implode('', $row) !== '') {
+                $rows[$n] = $row;
+            }
+            if (count($rows) > $max) {
+                $this->fail("One file can contain at most $max rows");
+            }
+        }
+
+        return $rows ?: $this->fail('The file has no rows');
+    }
+
+    /** @return array<int, list<string|null>> */
+    private static function csv(string $csv): array
+    {
         // Excel bisa menyimpan CSV sebagai UTF-8, UTF-16, atau Windows-1252.
         $csv = match (true) {
             str_starts_with($csv, "\xFF\xFE") => mb_convert_encoding(substr($csv, 2), 'UTF-8', 'UTF-16LE'),
@@ -146,40 +291,16 @@ class ImportService extends Service
         $file = fopen('php://temp', 'r+');
         fwrite($file, str_replace(["\r\n", "\r"], "\n", $csv));
         rewind($file);
-        $at = null;
-        $rows = [];
-        for ($n = 1; ($cells = fgetcsv($file, null, $split, '"', '')) !== false; $n++) {
-            $cells = array_map(fn ($c) => mb_trim((string) $c), $cells);
-            if (implode('', $cells) === '') {
-                continue;
-            }
-            if ($at === null) {
-                $titles = array_map(self::key(...), $cells);
-                $at = array_map(fn ($title) => array_search(self::key($title), $titles, true), $columns);
-                if ($missing = array_intersect_key($columns, array_filter($at, fn ($i) => $i === false))) {
-                    $this->fail('The file does not match the template. Missing column: '.implode(', ', $missing));
-                }
-
-                continue;
-            }
-            $rows[$n] = array_map(fn ($i) => $cells[$i] ?? '', $at);
-            if (count($rows) > self::MAX_ROWS) {
-                $this->fail('One file can contain at most '.self::MAX_ROWS.' rows');
-            }
+        for ($rows = [], $n = 1; ($cells = fgetcsv($file, null, $split, '"', '')) !== false; $n++) {
+            $rows[$n] = $cells;
         }
 
-        return $rows ?: $this->fail('The file has no rows');
+        return $rows;
     }
 
     private static function key(string $s): string
     {
         return mb_strtolower(mb_trim(preg_replace('/\s+/u', ' ', $s)));
-    }
-
-    /** @return list<string> */
-    private static function parts(string $s): array
-    {
-        return array_values(array_unique(array_filter(array_map(mb_trim(...), explode('|', $s)), fn ($p) => $p !== '')));
     }
 
     private static function byName(array $rows): array

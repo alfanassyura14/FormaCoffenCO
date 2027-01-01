@@ -41,7 +41,7 @@ class RefundService extends Service
         return $this->sum("SELECT COUNT(*) AS v FROM refunds WHERE status='menunggu'");
     }
 
-    /** Harus dicari dan hasilnya sedikit, supaya kasir tidak bisa menjumlahkan penjualan sebelum menghitung laci. */
+    /** Harus dicari dan hasilnya sedikit, supaya kasir tidak bisa membuka semua riwayat penjualan. */
     public function search(mixed $q): array
     {
         $q = Input::text($q, 'Search', max: 60);

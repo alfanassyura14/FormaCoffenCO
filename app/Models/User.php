@@ -14,10 +14,14 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  */
 class User extends Authenticatable
 {
-    /** Menu yang bisa diberikan ke akun kasir. Pengguna tidak termasuk, supaya tidak ada yang bisa menaikkan haknya sendiri. */
+    /** Yang tersimpan => yang tampil. Hanya admin yang punya hak khusus; peran lain dibedakan oleh menu yang dipilihkan. Daftar yang sama ada di resources/js/nav.js. */
+    public const ROLES = ['kasir' => 'Cashier', 'barista' => 'Barista', 'headbar' => 'Head Bar', 'kitchen' => 'Kitchen', 'purchasing' => 'Purchasing', 'admin' => 'Admin'];
+
+    /** Menu yang bisa diberikan ke akun selain admin. Pengguna tidak termasuk, supaya tidak ada yang bisa menaikkan haknya sendiri. */
     public const MENUS = ['kasir', 'barista', 'dashboard', 'refund', 'laporan', 'absen', 'jadwal', 'cuti', 'stok', 'po', 'menu', 'supplier', 'setelan'];
 
-    private const DEFAULT_MENUS = ['kasir', 'barista', 'refund', 'absen', 'jadwal', 'cuti'];
+    /** Akses awal semua peran selain admin. */
+    private const DEFAULT_MENUS = ['kasir', 'barista', 'dashboard', 'refund', 'absen', 'jadwal', 'cuti', 'stok', 'po'];
 
     public $timestamps = false;
 

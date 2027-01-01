@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { api, fdate, ftime, nf, rp, tr, useAct, useApp } from './lib.js';
-import { Field, Modal, Money, Seg } from './ui.jsx';
+import { api, fdate, ftime, nf, rp, tr, useAct, useApp, useData } from './lib.js';
+import { Field, Modal, Money, Seg, Skeleton } from './ui.jsx';
 
 const NOTES = [100000, 50000, 20000, 10000, 5000, 2000, 1000];
 
@@ -22,7 +22,9 @@ function CountCash({ label, value, onChange }) {
   );
 }
 
-const METHODS = ['QRIS', 'Kartu'];
+/** Belanja bahan hanya muncul di sini kalau dibayar tunai; yang dari Bank tidak menyentuh laci. */
+const drawerName = (r) => (r.category === 'Penjualan' ? 'Cash sales' : r.category === 'Belanja bahan' ? `Ingredient purchase (${r.n})` : tr(r.category));
+const HINTS = { QRIS: 'Lihat di aplikasi QRIS', Kartu: 'Lihat di mesin EDC' };
 /** Selisih semua cara bayar dalam satu shift. Shift lama belum punya hitungan nontunai (diff null). */
 export const diffs = (s) => [{ method: 'Tunai', diff: s.diff }, ...s.noncash].filter((m) => m.diff !== null);
 export const DiffTag = ({ diff }) => <span className={'tag ' + (diff < 0 ? 'fail' : diff ? 'over' : 'good')}>{diffText(diff)}</span>;
@@ -47,7 +49,7 @@ export function ShiftReceipt({ s }) {
       <hr />
       <p className="nm">Cash in drawer</p>
       <p><span>Opening cash</span><span>{nf(s.opening)}</span></p>
-      {s.drawer.map((r) => <p key={r.kind + r.category}><span>{r.category === 'Penjualan' ? 'Cash sales' : tr(r.category)}</span><span>{r.kind === 'in' ? '+' : '−'}{nf(r.amount)}</span></p>)}
+      {s.drawer.map((r) => <p key={r.kind + r.category}><span>{drawerName(r)}</span><span>{r.kind === 'in' ? '+' : '−'}{nf(r.amount)}</span></p>)}
       <p><span>Expected</span><span>{nf(s.expected)}</span></p>
       {s.closed_at && <><p><span>Counted</span><span>{nf(s.counted)}</span></p><p className="nm"><span>Cash difference</span><span>{diffText(s.diff)}</span></p></>}
       {s.noncash.map((m) => <div key={m.method}><hr /><p className="nm">{tr(m.method)}</p>
@@ -62,8 +64,6 @@ export function ShiftReceipt({ s }) {
 export function ShiftModal({ onClose }) {
   const { shift, user, refresh } = useApp();
   const [amount, setAmount] = useState(null);
-  const [other, setOther] = useState({});
-  const [note, setNote] = useState('');
   const [closed, setClosed] = useState(null);
   const [busy, act] = useAct();
   const { current: s, last } = shift;
@@ -89,17 +89,42 @@ export function ShiftModal({ onClose }) {
       <p>Shift ini dibuka {fdate(s.opened_at)} pukul {ftime(s.opened_at)} dan belum ditutup. {s.cashier} atau admin perlu menutupnya sebelum Anda bisa membuka shift sendiri.</p>
       <button type="button" className="btn main" onClick={onClose}>Got it</button></div></Modal>
   );
+  return <Modal title={s.mine ? 'Close shift' : 'Close shift: ' + s.cashier} onClose={onClose}><CloseForm id={s.id} onClosed={setClosed} /></Modal>;
+}
+
+const DrawerLines = ({ s }) => <>
+  <p><span>Opening cash</span><span>{rp(s.opening)}</span></p>
+  {s.drawer.map((r) => <p key={r.kind + r.category}><span>{drawerName(r)}</span><span>{r.kind === 'in' ? '+' : '−'}{rp(r.amount)}</span></p>)}
+</>;
+
+/** Total transaksi tampil supaya mudah dicocokkan. Selisih langsung terlihat, dan alasannya wajib sebelum shift bisa ditutup. */
+function CloseForm({ id, onClosed }) {
+  const { refresh } = useApp();
+  const [s] = useData('/shift', 10000); // perangkat lain bisa saja masih menerima pembayaran
+  const [amount, setAmount] = useState(null);
+  const [other, setOther] = useState({});
+  const [note, setNote] = useState('');
+  const [busy, act] = useAct();
+  if (!s) return <Skeleton />;
+  const cash = amount == null ? null : amount - s.expected;
+  const diff = (m) => (other[m.method] ?? 0) - m.expected;
+  const off = !!cash || s.noncash.some((m) => (other[m.method] != null || !m.expected) && diff(m));
+  const save = (e) => { e.preventDefault(); act(async () => { onClosed(await api('/shift/close', 'POST', { id, counted: amount, noncash: Object.fromEntries(s.noncash.map((m) => [m.method, other[m.method] ?? 0])), note })); await refresh(); }, 'Shift closed'); };
   return (
-    <Modal title={s.mine ? 'Close shift' : 'Close shift: ' + s.cashier} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { setClosed(await api('/shift/close', 'POST', { id: s.id, counted: amount, noncash: Object.fromEntries(METHODS.map((m) => [m, other[m] ?? 0])), note })); await refresh(); }, 'Shift closed'); }}>
-        <p className="muted">Dibuka {fdate(s.opened_at)} pukul {ftime(s.opened_at)} dengan modal awal {rp(s.opening)}. Cocokkan setiap cara bayar.</p>
-        <h3>Cash: everything in the drawer, including opening cash</h3>
-        <CountCash label="Cash in drawer" value={amount} onChange={setAmount} />
-        <h3>Non-cash: total received during the shift</h3>
-        {[['QRIS', 'Lihat di aplikasi QRIS'], ['Kartu', 'Lihat di mesin EDC']].map(([m, hint]) => <div className="tally" key={m}><span><b>{tr(m)}</b><small>{hint}</small></span><Money aria-label={'Total ' + tr(m)} placeholder="0" value={other[m]} onChange={(v) => setOther({ ...other, [m]: v })} /></div>)}
-        <Field label="Note" hint="Wajib diisi kalau ada yang tidak cocok"><input maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        <button className="btn main big" disabled={busy || amount == null}>Close shift</button>
-      </form>
-    </Modal>
+    <form className="stack" onSubmit={save}>
+      <p className="muted">Dibuka {fdate(s.opened_at)} pukul {ftime(s.opened_at)}. Hitung uangnya, lalu cocokkan dengan total di bawah.</p>
+      <h3>Transactions</h3>
+      <div className="lines">{s.methods.map((m) => <p key={m.method}><span>{tr(m.method)} ({m.n})</span><span>{rp(m.total)}</span></p>)}
+        <p className="total"><b>Total ({s.methods.reduce((a, m) => a + m.n, 0)})</b><b>{rp(s.methods.reduce((a, m) => a + m.total, 0))}</b></p></div>
+      <h3>Cash in drawer</h3>
+      <div className="lines"><DrawerLines s={s} /><p className="total"><b>Expected in drawer</b><b>{rp(s.expected)}</b></p></div>
+      <CountCash label="Counted in drawer" value={amount} onChange={setAmount} />
+      {cash != null && <div className="between" role="status"><b>Cash difference</b><DiffTag diff={cash} /></div>}
+      <h3>Non-cash received</h3>
+      {s.noncash.map((m) => <div className="tally" key={m.method}><span><b>{tr(m.method)}</b><small>Expected {rp(m.expected)}{m.refund > 0 && ` after ${rp(m.refund)} refunds`}</small><small>{HINTS[m.method]}</small>{other[m.method] != null && <DiffTag diff={diff(m)} />}</span>
+        <Money aria-label={'Total ' + tr(m.method)} placeholder="0" required={m.expected > 0} value={other[m.method]} onChange={(v) => setOther({ ...other, [m.method]: v })} /></div>)}
+      <Field label={off ? 'Reason for the difference (required)' : 'Note (optional)'} hint={off ? 'Ada yang tidak cocok. Tulis alasannya supaya shift bisa ditutup.' : undefined}><input required={off} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      <button className="btn main big" disabled={busy || amount == null || (off && !note.trim())}>Close shift</button>
+    </form>
   );
 }

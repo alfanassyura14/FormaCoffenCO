@@ -11,7 +11,7 @@ class ShiftService extends Service
 {
     public function __construct(private CashService $cash) {}
 
-    /** Untuk kasir: tanpa angka seharusnya, supaya uang benar-benar dihitung. */
+    /** Ringkas, karena ikut terkirim di setiap penyegaran. Angkanya diambil lewat current() saat shift akan ditutup. */
     public function status(User $user): array
     {
         $s = $this->currentShift();
@@ -20,6 +20,21 @@ class ShiftService extends Service
             'current' => $s ? ['id' => $s['id'], 'cashier' => $s['cashier'], 'opened_at' => $s['opened_at'], 'opening' => $s['opening'], 'mine' => $s['user_id'] === $user->id] : null,
             'last' => $this->get('SELECT cashier, counted, closed_at FROM shifts WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 1'),
         ];
+    }
+
+    /** Total transaksi dan uang yang seharusnya ada di shift yang sedang buka, untuk formulir tutup shift. */
+    public function current(User $user): array
+    {
+        return $this->detail($this->mine($this->currentShift() ?? $this->fail('No shift is open', 409), $user));
+    }
+
+    private function mine(array $s, User $user): array
+    {
+        if ($s['user_id'] !== $user->id && ! $user->isAdmin()) {
+            $this->fail("This shift belongs to {$s['cashier']}. Only {$s['cashier']} or an admin can close it.", 403);
+        }
+
+        return $s;
     }
 
     public function open(array $b, User $user): array
@@ -41,9 +56,7 @@ class ShiftService extends Service
             if (array_key_exists('id', $b) && $b['id'] !== $s['id']) {
                 $this->fail('This shift is already closed', 409);
             }
-            if ($s['user_id'] !== $user->id && ! $user->isAdmin()) {
-                $this->fail("This shift belongs to {$s['cashier']}. Only {$s['cashier']} or an admin can close it.", 403);
-            }
+            $this->mine($s, $user);
             $counted = Input::int($b['counted'] ?? null, 'Cash in drawer');
             $note = Input::text($b['note'] ?? null, 'Note');
             ['expected' => $expected, 'noncash' => $noncash] = $this->detail($s);
@@ -60,7 +73,7 @@ class ShiftService extends Service
                 }
             }
             if ($off && $note === '') {
-                $this->fail(implode(', ', $off).' does not match the records. Check again, or add a note if the amount is correct.', 409);
+                $this->fail(implode(', ', $off).' does not match the records. Check again, or write the reason if the amount is correct.', 409);
             }
             DB::table('shifts')->where('id', $s['id'])->update(['closed_at' => $at, 'closed_by' => $user->name, 'expected' => $expected, 'counted' => $counted, 'counts' => json_encode($counts), 'note' => $note]);
             // Hanya selisih tunai yang mengubah saldo; uang nontunai tetap mengikuti transaksinya.

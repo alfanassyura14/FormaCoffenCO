@@ -3,6 +3,7 @@ import { api, fdate, ftime, presets, useAct, useApp, useData } from '../lib.js';
 import { Range, Seg, Skeleton } from '../ui.jsx';
 import { locate } from '../face.js';
 import FaceScan from '../FaceScan.jsx';
+import { ROLES } from '../nav.js';
 
 const STATUS = { tepat: ['good', 'On time'], telat: ['over', 'Late'], lupa: ['fail', 'No clock out'], absen: ['fail', 'Absent'], belum: ['over', 'Not in yet'], nanti: ['live', 'Upcoming'], cuti: ['live', 'On leave'] };
 const Tag = ({ r }) => { const s = r.status === 'tepat' && !r.start ? ['good', 'Present'] : STATUS[r.status]; return <span className={'tag ' + s[0]}>{s[1]}{r.late > 0 && r.status === 'telat' ? ` ${r.late >= 60 ? Math.floor(r.late / 60) + 'h ' : ''}${r.late % 60}m` : ''}</span>; };
@@ -96,7 +97,7 @@ function Faces({ onEnroll }) {
       <thead><tr><th>Name</th><th>Face</th><th><span className="sr">Actions</span></th></tr></thead>
       <tbody>{list.map((p) => del === p.id
         ? <tr key={p.id}><td colSpan={3}><div className="between"><span>Hapus data wajah <b>{p.name}</b>? Karyawan ini tidak bisa absen sampai didaftarkan lagi.</span><div className="acts"><button type="button" autoFocus className="btn small soft" onClick={() => setDel(null)}>Cancel</button><button type="button" className="btn small danger" disabled={busy} onClick={() => act(async () => { await api('/faces/' + p.id, 'DELETE'); setDel(null); await reload(); }, 'Face data deleted')}>Delete</button></div></div></td></tr>
-        : <tr key={p.id}><td><b>{p.name}</b><small>{p.role === 'admin' ? 'Admin' : 'Cashier'}</small></td><td><span className={'tag ' + (p.at ? 'good' : 'over')}>{p.at ? 'Registered' : 'Not registered'}</span>{p.at && <small>{fdate(p.at)} by {p.by}</small>}</td>
+        : <tr key={p.id}><td><b>{p.name}</b><small>{ROLES[p.role]}</small></td><td><span className={'tag ' + (p.at ? 'good' : 'over')}>{p.at ? 'Registered' : 'Not registered'}</span>{p.at && <small>{fdate(p.at)} by {p.by}</small>}</td>
           <td className="r"><div className="row-acts"><button type="button" className="link" aria-label={`${p.at ? 'Redo' : 'Register'} ${p.name}`} onClick={() => onEnroll(p)}>{p.at ? 'Redo' : 'Register'}</button>{p.at && <button type="button" className="link" aria-label={`Delete face of ${p.name}`} onClick={() => setDel(p.id)}>Delete</button>}</div></td></tr>)}</tbody>
     </table></div>
   </>;

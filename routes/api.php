@@ -36,6 +36,7 @@ Route::middleware('masuk')->group(function () {
     // Hak akses per menu, diatur admin di halaman Pengguna.
     Route::middleware('boleh:kasir')->group(function () {
         Route::post('/orders', [OrderController::class, 'store']);
+        Route::get('/shift', [ShiftController::class, 'current']);
         Route::post('/shift/open', [ShiftController::class, 'open']);
         Route::post('/shift/close', [ShiftController::class, 'close']);
     });
@@ -75,6 +76,7 @@ Route::middleware('masuk')->group(function () {
         Route::post('/leaves/{id}/cancel', [LeaveController::class, 'cancel']);
     });
     Route::middleware('boleh:stok')->group(function () {
+        Route::get('/ingredients/template', [ImportController::class, 'template'])->defaults('kind', 'ingredients');
         Route::post('/ingredients/import', [ImportController::class, 'ingredients']);
         Route::post('/ingredients', [StockController::class, 'store']);
         Route::put('/ingredients/{id}', [StockController::class, 'update']);
@@ -106,6 +108,7 @@ Route::middleware('masuk')->group(function () {
         Route::get('/suppliers', [SupplierController::class, 'index']);
     });
     Route::middleware('boleh:menu')->group(function () {
+        Route::get('/menu/template', [ImportController::class, 'template'])->defaults('kind', 'menu');
         Route::post('/menu/import', [ImportController::class, 'menu']);
         Route::post('/menu', [MenuController::class, 'store']);
         Route::put('/menu/{id}', [MenuController::class, 'update']);
@@ -137,6 +140,8 @@ Route::middleware('masuk')->group(function () {
         Route::post('/schedules/copy', [ScheduleController::class, 'copy']);
         Route::post('/leaves/{id}/approve', [LeaveController::class, 'approve']);
         Route::post('/leaves/{id}/reject', [LeaveController::class, 'reject']);
+        Route::get('/users/template', [ImportController::class, 'template'])->defaults('kind', 'users');
+        Route::post('/users/import', [ImportController::class, 'users']);
         Route::get('/users', [UserController::class, 'index']);
         Route::post('/users', [UserController::class, 'store']);
         Route::put('/users/{id}', [UserController::class, 'update']);

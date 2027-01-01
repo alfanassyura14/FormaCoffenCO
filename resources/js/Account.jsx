@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, applyTheme, getTheme, useAct, useApp } from './lib.js';
 import { Field, Modal, Seg } from './ui.jsx';
+import { ROLES } from './nav.js';
 
 export function Account({ onClose, onOut }) {
   const { user, shift } = useApp();
@@ -9,7 +10,7 @@ export function Account({ onClose, onOut }) {
   const [busy, act] = useAct();
   return (
     <Modal title="My account" onClose={onClose}><div className="stack">
-      <div className="who"><b className="nm">{user.name}</b><span>{user.username}, {user.role === 'admin' ? 'admin' : 'cashier'}</span></div>
+      <div className="who"><b className="nm">{user.name}</b><span>{user.username}, {ROLES[user.role]}</span></div>
       {!v && shift.current?.mine && <p className="muted">Shift Anda masih buka. Tutup dulu dari halaman Cashier kalau sudah selesai bekerja.</p>}
       {!v && <div className="field"><span>Appearance</span><Seg label="Appearance" value={theme} onChange={(t) => { setTheme(t); applyTheme(t); }} options={[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Same as device']]} /></div>}
       {v ? <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { await api('/auth/password', 'POST', v); setV(null); }, 'Password changed'); }}>

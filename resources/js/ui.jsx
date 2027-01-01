@@ -116,6 +116,15 @@ export function Bars({ title, rows, format, axis, every = 1, head }) {
   );
 }
 
+/** Panjang kertas mengikuti isi struk, karena CSS tidak bisa menulis "80mm x secukupnya". Minimal 81 mm supaya tidak dianggap mendatar. */
+addEventListener('beforeprint', () => {
+  document.getElementById('kertas')?.remove();
+  const r = document.querySelector('.receipt');
+  if (!r) return;
+  const mm = Math.max(81, Math.ceil((r.offsetHeight * 25.4) / 96) + 3);
+  document.head.append(Object.assign(document.createElement('style'), { id: 'kertas', textContent: `@page { size: 80mm ${mm}mm; margin: 4mm; }` }));
+});
+
 export function Receipt({ order, settings }) {
   return (
     <div className="receipt">
